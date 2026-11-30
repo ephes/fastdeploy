@@ -42,13 +42,24 @@ db-start:
 
 # Create development databases
 db-create:
-    @echo "Creating development databases..."
-    createdb deploy || echo "Database 'deploy' already exists"
-    createuser deploy || echo "User 'deploy' already exists"
-    createdb deploy_test || echo "Database 'deploy_test' already exists"
-    @echo "Copying schema to test database..."
-    pg_dump deploy | psql deploy_test
-    @echo "✓ Databases created"
+    #!/bin/sh
+    set -eu
+    echo "Creating development databases..."
+    catalog() {
+        psql -X --set=ON_ERROR_STOP=1 --no-align --tuples-only --dbname=postgres --command="$1"
+    }
+    deploy_exists=$(catalog "SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'deploy'")
+    [ -n "$deploy_exists" ] || createdb deploy
+    role_exists=$(catalog "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'deploy'")
+    [ -n "$role_exists" ] || createuser deploy
+    test_exists=$(catalog "SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'deploy_test'")
+    [ -n "$test_exists" ] || createdb deploy_test
+    echo "Copying schema to test database..."
+    schema=$(mktemp)
+    trap 'rm -f "$schema"' EXIT
+    pg_dump --schema-only deploy > "$schema"
+    psql -X --set=ON_ERROR_STOP=1 --single-transaction --dbname=deploy_test --file "$schema"
+    echo "✓ Databases created"
 
 # Create initial user (interactive or via environment variables)
 createuser:

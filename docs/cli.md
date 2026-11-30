@@ -30,7 +30,7 @@ just dev            # Start all services
 ### Database Management
 - `just db-init` - Initialize PostgreSQL database
 - `just db-start` - Start PostgreSQL database
-- `just db-create` - Create development and test databases
+- `just db-create` - Create missing development and test databases and the deployment role. Restore the development schema in a single transaction without copying rows. Catalog, creation and restore errors stop the recipe. Existing test objects are preserved and a name conflict rolls back the restore.
 - `just createuser` - Create initial user (interactive or via environment variables)
 - `just syncservices` - Sync services from filesystem to database
 

@@ -62,8 +62,21 @@ python commands.py createuser  # will also create the tables
 
 # Create a test database and copy the schema over
 createdb deploy_test
-pg_dump deploy | psql deploy_test
+(
+  set -e
+  schema=$(mktemp)
+  trap 'rm -f "$schema"' EXIT
+  pg_dump --schema-only deploy > "$schema"
+  psql -X --set=ON_ERROR_STOP=1 --single-transaction --dbname=deploy_test --file "$schema"
+)
 ```
+
+`just db-create` checks the PostgreSQL catalogs before creating databases or the
+`deploy` role. A catalog or creation error stops setup. It restores only the
+development schema into `deploy_test` in a single transaction. Existing test
+objects and rows are preserved. If the dump conflicts with an existing object,
+the schema restore fails and rolls back. Use an empty test database for a fresh
+schema copy.
 
 ## Configuration
 
