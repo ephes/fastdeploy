@@ -18,6 +18,7 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Preserve startup, request and lifespan failures when logging a database cleanup error also fails.
 - Preserve the first database resource cleanup error or cancellation and retain later failures as category notes.
 - Report the service sync receipt and inventory refresh outcome separately so a failed read can be retried on its own.
 - Reject a step inventory before publication if a live event claimed a staged step ID for another deployment.

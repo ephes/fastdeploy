@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -8,6 +9,59 @@ from deploy import bootstrap
 from deploy.service_layer.unit_of_work import SqlAlchemyUnitOfWork
 
 pytestmark = pytest.mark.asyncio
+
+
+class FailingLogHandler(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        raise OSError("synthetic logging failure")
+
+
+@pytest.mark.parametrize("entry_point", ["direct", "cli", "lifespan_start", "lifespan_body"])
+async def test_cleanup_logging_failure_preserves_initiating_error(
+    monkeypatch: pytest.MonkeyPatch, entry_point: str
+) -> None:
+    primary = asyncio.CancelledError("synthetic body cancellation") if entry_point == "lifespan_body" else ValueError()
+    engine = SimpleNamespace(dispose=AsyncMock(side_effect=RuntimeError("synthetic disposal failure")))
+    monkeypatch.setattr(bootstrap, "create_async_engine", Mock(return_value=engine))
+    monkeypatch.setattr(
+        bootstrap, "sessionmaker", Mock(side_effect=primary if entry_point in {"direct", "cli"} else None)
+    )
+    monkeypatch.setattr(
+        bootstrap.orm, "start_mappers", Mock(side_effect=primary if entry_point == "lifespan_start" else None)
+    )
+    monkeypatch.setattr(bootstrap.logger, "handlers", [FailingLogHandler()])
+    monkeypatch.setattr(bootstrap.logger, "level", logging.ERROR)
+    app = SimpleNamespace(state=SimpleNamespace())
+
+    with pytest.raises(type(primary)) as caught:
+        if entry_point == "direct":
+            await bootstrap.bootstrap()
+        elif entry_point == "cli":
+            await bootstrap.get_bus_for_cli()
+        else:
+            async with bootstrap.database_lifespan(app):
+                assert entry_point == "lifespan_body"
+                raise primary
+
+    assert caught.value is primary
+    engine.dispose.assert_awaited_once_with()
+
+
+async def test_lifespan_disposal_failure_propagates_after_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    failure = RuntimeError("synthetic disposal failure")
+    engine = SimpleNamespace(dispose=AsyncMock(side_effect=failure))
+    monkeypatch.setattr(bootstrap, "create_async_engine", Mock(return_value=engine))
+    monkeypatch.setattr(bootstrap.orm, "start_mappers", Mock())
+    app = SimpleNamespace(state=SimpleNamespace())
+
+    with pytest.raises(RuntimeError) as caught:
+        async with bootstrap.database_lifespan(app):
+            assert app.state.database_engine is engine
+
+    assert caught.value is failure
+    assert app.state.database_engine is None
+    assert app.state.database_session_factory is None
+    engine.dispose.assert_awaited_once_with()
 
 
 @pytest.mark.parametrize("factory", ["cli", "direct"])
@@ -137,7 +191,7 @@ async def test_request_cleanup_logging_failure_preserves_primary_and_retires_res
     state = SimpleNamespace(database_engine=engine, database_session_factory=Mock(return_value=session))
     build_bus = AsyncMock(return_value=object())
     monkeypatch.setattr(bootstrap, "bootstrap", build_bus)
-    log_error = Mock(side_effect=RuntimeError("synthetic logging failure"))
+    log_error = Mock(side_effect=asyncio.CancelledError("synthetic logging failure"))
     monkeypatch.setattr(bootstrap.logger, "error", log_error)
 
     request = bootstrap.get_bus(SimpleNamespace(app=SimpleNamespace(state=state)))
