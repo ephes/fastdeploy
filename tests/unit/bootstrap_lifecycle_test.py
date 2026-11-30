@@ -12,13 +12,18 @@ pytestmark = pytest.mark.asyncio
 
 
 class FailingLogHandler(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.messages: list[str] = []
+
     def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
         raise OSError("synthetic logging failure")
 
 
 @pytest.mark.parametrize("entry_point", ["direct", "cli", "lifespan_start", "lifespan_body"])
 async def test_cleanup_logging_failure_preserves_initiating_error(
-    monkeypatch: pytest.MonkeyPatch, entry_point: str
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, entry_point: str
 ) -> None:
     primary = asyncio.CancelledError("synthetic body cancellation") if entry_point == "lifespan_body" else ValueError()
     engine = SimpleNamespace(dispose=AsyncMock(side_effect=RuntimeError("synthetic disposal failure")))
@@ -29,8 +34,13 @@ async def test_cleanup_logging_failure_preserves_initiating_error(
     monkeypatch.setattr(
         bootstrap.orm, "start_mappers", Mock(side_effect=primary if entry_point == "lifespan_start" else None)
     )
-    monkeypatch.setattr(bootstrap.logger, "handlers", [FailingLogHandler()])
-    monkeypatch.setattr(bootstrap.logger, "level", logging.ERROR)
+    handler = FailingLogHandler()
+    monkeypatch.setattr(bootstrap.logger, "handlers", [handler])
+    monkeypatch.setattr(bootstrap.logger, "disabled", False)
+    monkeypatch.setattr(logging.root.manager, "disable", logging.NOTSET)
+    original_level = bootstrap.logger.level
+    bootstrap.logger.setLevel(logging.ERROR)
+    request.addfinalizer(lambda: bootstrap.logger.setLevel(original_level))
     app = SimpleNamespace(state=SimpleNamespace())
 
     with pytest.raises(type(primary)) as caught:
@@ -45,6 +55,8 @@ async def test_cleanup_logging_failure_preserves_initiating_error(
 
     assert caught.value is primary
     engine.dispose.assert_awaited_once_with()
+    category = "database_cleanup_failed" if entry_point.startswith("lifespan") else "bootstrap_cleanup_failed"
+    assert handler.messages == [f"{category} category=RuntimeError"]
 
 
 async def test_lifespan_disposal_failure_propagates_after_success(monkeypatch: pytest.MonkeyPatch) -> None:
