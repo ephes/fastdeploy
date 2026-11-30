@@ -267,6 +267,36 @@ describe("Step inventory pages", () => {
     expect(store.inventoryComplete[1]).toBe(true);
   });
 
+  it.each([false, true])("rejects staged steps claimed by another deployment between pages (deleted: %s)", async deleted => {
+    const store = useSteps();
+    let respond!: (rows: unknown) => void;
+    const get = vi.fn().mockResolvedValueOnce([row(99)])
+      .mockResolvedValueOnce(Array.from({ length: 25 }, (_, i) => row(50 - i)))
+      .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+    store.client = { get } as any;
+    await store.fetchStepsFromDeployment(1);
+    const previous = store.steps[99];
+    const published = store.publishedGenerations[1];
+    const refresh = store.fetchStepsFromDeployment(1);
+    const rejected = expect(refresh).rejects.toThrow("Invalid REST snapshot");
+    await Promise.resolve(); await Promise.resolve();
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(get.mock.calls[2][0]).toContain("before_id=26");
+
+    const live = { ...step, id: 50, deploymentId: 2, deleted };
+    store.onMessage(live);
+    respond([row(25)]);
+    await rejected;
+
+    expect(store.steps).toEqual(deleted ? { 99: previous } : { 99: previous, 50: live });
+    expect(store.stepsByDeployment).toEqual(deleted ? { 1: { 99: previous } } : {
+      1: { 99: previous }, 2: { 50: live },
+    });
+    expect(store.deletedSteps).toEqual(deleted ? { 50: 2 } : {});
+    expect(store.inventoryComplete[1]).toBe(true);
+    expect(store.publishedGenerations[1]).toBe(published);
+  });
+
   it("records step events only in active snapshot fences for their deployment", async () => {
     const store = useSteps();
     const respond: ((rows: unknown) => void)[] = [];

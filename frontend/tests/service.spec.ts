@@ -226,11 +226,11 @@ describe("Services sync", () => {
     const syncing = store.syncServices(originalConfirmation);
     if (outcome === "success") old.resolve({ ...emptyReceipt, updated: ["former session"] });
     else old.reject(syncError(outcome === "refusal" ? 409 : 500, refusalBody));
-    expect(await pending).toBe(false);
-    expect(await store.syncServices()).toBe(false);
+    expect(await pending).toEqual({ synced: false });
+    expect(await store.syncServices()).toEqual({ synced: false });
     expect(post).toHaveBeenCalledTimes(1);
     current.resolve(currentReceipt);
-    expect(await syncing).toBe(true);
+    expect(await syncing).toEqual({ synced: true, refresh: "refreshed" });
     expect(get).toHaveBeenCalledTimes(1);
     expect(store.syncReceipt).toEqual({ updated: ["current session"], deleted: [], skipped: [] });
     expect(store.syncRefusal).toBeNull();
@@ -244,7 +244,7 @@ describe("Services sync", () => {
       options: { headers: {} },
     } as any;
     const synced = await servicesStore.syncServices();
-    expect(synced).toBe(false);
+    expect(synced).toEqual({ synced: false });
     expect(servicesStore.syncRefusal).toStrictEqual({
       message: "Refusing to delete 2 of 3 services (more than half)",
       wouldDelete: ["a", "b"],
@@ -260,7 +260,7 @@ describe("Services sync", () => {
     servicesStore.client = { post, get: vi.fn().mockResolvedValue([]), options: { headers: {} } } as any;
     servicesStore.syncRefusal = { message: "refused", wouldDelete: ["a"], total: 1, confirmation: originalConfirmation };
     const synced = await servicesStore.syncServices(originalConfirmation);
-    expect(synced).toBe(true);
+    expect(synced).toEqual({ synced: true, refresh: "refreshed" });
     expect(post).toHaveBeenCalledWith("/services/sync", undefined, { query: { force: "true", confirmation: originalConfirmation } });
     expect(servicesStore.syncRefusal).toBeNull();
   });
@@ -273,6 +273,41 @@ describe("Services sync", () => {
     expect(post).toHaveBeenCalledWith("/services/sync", undefined, {});
   });
 
+  it("reports a confirmed sync with a failed inventory refresh", async () => {
+    const store = useServices();
+    const post = vi.fn().mockResolvedValue({ ...emptyReceipt, updated: [service.name] });
+    const get = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([service]);
+    store.client = { post, get } as any;
+
+    await expect(store.syncServices()).resolves.toEqual({ synced: true, refresh: "failed" });
+    expect(store.syncReceipt).toEqual({ updated: [service.name], deleted: [], skipped: [] });
+    expect(store.syncErrorMessage).toBe("");
+    expect(store.servicesError).toContain("Could not load services");
+
+    await store.fetchServices();
+    expect(store.getServices).toEqual([service]);
+    expect(store.servicesError).toBe("");
+    expect(store.syncReceipt?.updated).toEqual([service.name]);
+    expect(get.mock.calls).toEqual([["services/"], ["services/"]]);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports when a newer refresh supersedes the sync inventory request", async () => {
+    const store = useServices();
+    const obsolete = deferred();
+    const get = vi.fn().mockReturnValueOnce(obsolete.promise).mockResolvedValueOnce([service]);
+    store.client = { post: vi.fn().mockResolvedValue(emptyReceipt), get } as any;
+
+    const syncing = store.syncServices();
+    await flushPromises();
+    await store.fetchServices();
+    obsolete.reject(new Error("offline"));
+
+    await expect(syncing).resolves.toEqual({ synced: true, refresh: "superseded" });
+    expect(store.getServices).toEqual([service]);
+    expect(store.servicesError).toBe("");
+  });
+
   it.each([
     { detail: "Services synced" },
     { ...emptyReceipt, deleted: [1] },
@@ -282,7 +317,7 @@ describe("Services sync", () => {
     const store = useServices();
     const get = vi.fn();
     store.client = { post: vi.fn().mockResolvedValue(response), get } as any;
-    expect(await store.syncServices()).toBe(false);
+    expect(await store.syncServices()).toEqual({ synced: false });
     expect(store.syncReceipt).toBeNull();
     expect(store.syncErrorMessage).toContain("Could not verify");
     expect(get).not.toHaveBeenCalled();
@@ -295,7 +330,7 @@ describe("Services sync", () => {
       options: { headers: {} },
     } as any;
     const synced = await servicesStore.syncServices();
-    expect(synced).toBe(false);
+    expect(synced).toEqual({ synced: false });
     expect(servicesStore.syncRefusal).toBeNull();
     expect(servicesStore.syncErrorMessage).toBe("Services sync failed: Internal Server Error");
   });
@@ -456,7 +491,7 @@ describe("ServiceList sync refusal", () => {
     await clicked;
     expect(post).toHaveBeenCalledTimes(2); // Initial refusal, then the chosen action.
     expect(sync.attributes("disabled")).toBeDefined();
-    expect(await servicesStore.syncServices(originalConfirmation)).toBe(false);
+    expect(await servicesStore.syncServices(originalConfirmation)).toEqual({ synced: false });
 
     response.resolve({ ...emptyReceipt, deleted: ["a", "b"] });
     await flushPromises();

@@ -546,7 +546,7 @@ describe("Logout", () => {
     await Promise.all(pending);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(await syncing).toBe(false);
+    expect(await syncing).toEqual({ synced: false });
     expect(await fetchingToken).toBe(null);
     expect(useServices().services).toStrictEqual({});
     expect(useServices().serviceNames).toStrictEqual([]);
