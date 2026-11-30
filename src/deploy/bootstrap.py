@@ -21,6 +21,12 @@ from .service_layer import handlers, messagebus, unit_of_work
 logger = logging.getLogger(__name__)
 
 
+def _log_cleanup_failure(category: str, error: BaseException) -> None:
+    # An initiating error is already propagating when this diagnostic runs.
+    with suppress(BaseException):
+        logger.error(category + " category=%s", type(error).__name__[:100])
+
+
 async def bootstrap(
     start_orm: bool = True,
     uow: unit_of_work.AbstractUnitOfWork | None = None,
@@ -77,8 +83,7 @@ async def bootstrap(
                 elif engine is not None:
                     await engine.dispose()
             except BaseException as cleanup_error:
-                # Cleanup must not replace the initiating startup failure.
-                logger.error("bootstrap_cleanup_failed category=%s", type(cleanup_error).__name__)
+                _log_cleanup_failure("bootstrap_cleanup_failed", cleanup_error)
         raise
 
 
@@ -115,7 +120,7 @@ async def database_lifespan(app):
         except BaseException as cleanup_error:
             if not failed:
                 raise
-            logger.error("database_cleanup_failed category=%s", type(cleanup_error).__name__[:100])
+            _log_cleanup_failure("database_cleanup_failed", cleanup_error)
 
 
 async def get_bus(connection: HTTPConnection):
@@ -140,8 +145,7 @@ async def get_bus(connection: HTTPConnection):
         except BaseException as cleanup_error:
             if not failed:
                 raise
-            with suppress(Exception):
-                logger.error("request_cleanup_failed category=%s", type(cleanup_error).__name__[:100])
+            _log_cleanup_failure("request_cleanup_failed", cleanup_error)
 
 
 async def get_bus_for_cli():

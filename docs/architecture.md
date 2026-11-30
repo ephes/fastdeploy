@@ -767,7 +767,9 @@ user. CLI/bootstrap callers retain a separate engine and their existing explicit
 Bootstrap closes internally allocated resources on connection, mapper, schema or
 bus construction failure. A supplied UOW stays owned by its caller. Request
 startup failure closes partial sessions/connections; lifespan startup failure
-disposes its engine. Cleanup does not replace the initiating failure.
+disposes its engine. Cleanup diagnostics are best effort. The initiating startup,
+request or lifespan body error or cancellation propagates even if cleanup and
+logging both fail. If disposal is the first failure, it propagates to the caller.
 
 Fresh databases index `step (deployment_id, id)` and `deployment (service_id, id)`
 for descending step pages and service-filtered deployment history. Global
@@ -785,7 +787,9 @@ Cancellation or process-exit signals raised during rollback propagate directly.
 Request teardown still attempts session and connection closure. When the request
 is already failing, a close failure produces a best-effort category diagnostic
 and the original request error or cancellation propagates. CLI-owned UOWs also
-dispose their engine.
+dispose their engine. A UOW close attempts each owned resource once in session,
+connection and engine order. It raises the first cleanup error or cancellation
+and adds notes with the resource and exception categories of later failures.
 
 ### Step lifecycle and scroll ownership
 
