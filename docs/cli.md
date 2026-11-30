@@ -91,6 +91,10 @@ database. If a service is in the filesystem but not in the database, it will be
 added to the database and if it's in the database but not in the filesystem, it
 will be removed together with all of its deployments and steps.
 
+If the source inventory contains duplicate service names, the command reports
+the duplicate name on stderr and exits with status 1 before making changes.
+This validation also applies with `--force`.
+
 To protect the deployment history, the command refuses to delete anything and
 exits with status 1 when the services directory is empty while the database has
 services, or when more than half of the services would be deleted. Check the

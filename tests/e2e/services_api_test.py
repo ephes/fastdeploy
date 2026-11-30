@@ -235,6 +235,33 @@ async def post_sync(app, access_token, params=None):
         )
 
 
+@pytest.mark.db("in_memory")
+async def test_force_sync_rejects_duplicate_source_names(
+    app, uow, valid_access_token_in_db, services_filesystem, publisher, monkeypatch
+) -> None:
+    existing = model.Service(name="existing", data={"description": "original"})
+    async with uow:
+        await uow.services.add(existing)
+        await uow.services.add(model.Service(name="absent-from-source"))
+        await uow.commit()
+    monkeypatch.setattr(
+        services_filesystem,
+        "get_configs",
+        lambda: [("existing", {"description": "first"}), ("existing", {"description": "second"})],
+    )
+
+    response = await post_sync(app, valid_access_token_in_db, params={"force": "true"})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Duplicate service name 'existing'"}
+    async with uow:
+        assert {service.name: service.data for service in await uow.services.list()} == {
+            "existing": {"description": "original"},
+            "absent-from-source": {},
+        }
+    assert publisher.events == []
+
+
 async def test_sync_services_empty_directory_is_refused(app, uow, valid_access_token_in_db, service_in_db):
     response = await post_sync(app, valid_access_token_in_db)
 

@@ -1,5 +1,6 @@
 import abc
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -581,6 +582,10 @@ class Deployment(EventsMixin):
         return steps_to_remove, failure_step
 
 
+class DuplicateServiceName(ValueError):
+    """The sync source contains more than one definition for a service."""
+
+
 def sync_services(
     source_services: list[Service],
     target_services: list[Service],
@@ -588,13 +593,18 @@ def sync_services(
     force: bool = False,
     confirmation: str | None = None,
 ) -> tuple[list[Service], list[Service]]:
-    """Check deletion candidates before applying any service updates."""
-    source_names = {service.name for service in source_services}
+    """Validate the source and check deletions before applying updates."""
+    source_snapshot = tuple(source_services)
+    source_names: set[str] = set()
+    for service in source_snapshot:
+        if service.name in source_names:
+            raise DuplicateServiceName(f"Duplicate service name {service.name!r}")
+        source_names.add(service.name)
     deleted_services = [service for service in target_services if service.name not in source_names]
-    check_sync_deletions(source_services, target_services, deleted_services, force, confirmation)
+    check_sync_deletions(source_snapshot, target_services, deleted_services, force, confirmation)
     updated_services = []
     target_name_lookup = {service.name: service for service in target_services}
-    for service in source_services:
+    for service in source_snapshot:
         if service.name in target_name_lookup:
             # service exists in target, check if it needs to be updated
             target_service = target_name_lookup[service.name]
@@ -642,7 +652,7 @@ class ServiceSyncRefused(Exception):
 
 
 def check_sync_deletions(
-    source_services: list[Service],
+    source_services: Sequence[Service],
     target_services: list[Service],
     deleted_services: list[Service],
     force: bool,

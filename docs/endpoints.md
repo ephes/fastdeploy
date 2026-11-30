@@ -113,6 +113,10 @@ A services directory that cannot be listed, or that exceeds the source admission
 **Authentication**: User token required
 **Query Parameters**: `force` (optional, default `false`), `confirmation` (optional, from a 409 response)
 
+Service names must be unique in the source inventory. Duplicate names return
+**422 Unprocessable Content** with the duplicate name in `detail` before any
+changes are applied. This validation also applies to forced syncs.
+
 Services that have no directory in the services directory are deleted together with all of their
 deployments and steps. Two guards protect against wiping the history by accident:
 

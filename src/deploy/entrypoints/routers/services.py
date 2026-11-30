@@ -112,7 +112,7 @@ async def sync_services(
     cmd = commands.SyncServices(force=force, confirmation=confirmation)
     try:
         result: model.ServiceSyncResult = await bus.handle(cmd)
-    except ServiceConfigError as e:
+    except (ServiceConfigError, model.DuplicateServiceName) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except model.ServiceSyncRefused as e:
         raise HTTPException(
