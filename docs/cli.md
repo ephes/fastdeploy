@@ -36,7 +36,7 @@ just dev            # Start all services
 
 ### Development Server
 - `just dev` - Start all services (postgres, fastapi, frontend, docs)
-- `just dev-backend` - Start backend only (postgres + fastapi)
+- `just dev-backend` - Start FastAPI and start local PostgreSQL only if needed
 - `just postgres` - Start PostgreSQL only
 - `just fastapi` - Start FastAPI server only
 - `just frontend` - Start Vue.js frontend only
@@ -66,7 +66,7 @@ just dev            # Start all services
 
 ### Utilities
 - `just status` - Show project and service status
-- `just check-ports` - Check if required ports are available
+- `just check-ports` - Check for TCP listeners on the FastAPI, Vite and MkDocs ports
 - `just cleanup` - Kill leftover processes
 - `just python-version` - Show current Python version
 - `just notebook` - Start Jupyter notebook

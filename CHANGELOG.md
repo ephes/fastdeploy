@@ -18,6 +18,7 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Check development web ports for TCP listeners and reuse preexisting PostgreSQL when launching Honcho.
 - Copy only the schema into the local test database in one transaction and propagate database setup errors.
 - Verify the final step inventory when an open deployment finishes and retry history at the failed page.
 - Index retained deployments once for the service list and show the last run by completion time.

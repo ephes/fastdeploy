@@ -26,7 +26,7 @@ just db-create      # Create deploy and deploy_test databases
 just createuser     # Create initial user
 
 # Start all development services
-just dev            # Starts postgres, fastapi, frontend, and docs
+just dev            # Starts fastapi, frontend, docs, and PostgreSQL if needed
 
 # Note: The project uses a src layout for Python code.
 # The backend package 'deploy' is located at src/deploy/
@@ -198,7 +198,7 @@ split into words and shell syntax in it has no effect.
 ### Running the development server
 
 ```shell
-# Start all services (postgres, fastapi, frontend, docs)
+# Start FastAPI, the frontend, docs, and PostgreSQL if needed
 just dev
 
 # Or start individual services
@@ -210,6 +210,12 @@ just docs-serve    # MkDocs documentation
 # Or use honcho directly
 honcho start
 ```
+
+`just dev` and `just dev-backend` check for local TCP listeners on the web
+ports they use. They read the same database configuration as the Honcho backend
+and reuse an existing local PostgreSQL server at that endpoint. When the local
+port is free, Honcho starts the checkout's database on that port. Remote,
+multi-host, and explicit socket-directory endpoints are externally managed.
 
 ### Running tests
 

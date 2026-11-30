@@ -75,3 +75,42 @@ def test_db_create_skips_existing_objects_and_stops_on_unexpected_errors(recipes
     assert ("createuser deploy" in commands) == (failure != "catalog")
     assert ("pg_dump --schema-only deploy" in commands) == (failure == "none")
     assert (result.returncode == 0) == (failure == "none")
+
+
+@pytest.mark.parametrize("listener", [False, True])
+def test_check_ports_disregards_client_connections_and_reports_listener_pid(recipes: Path, listener: bool) -> None:
+    stub(
+        recipes,
+        "lsof",
+        'case "$*" in\n'
+        f'  "-nP -a -tiTCP:8000 -sTCP:LISTEN") {"echo 1234" if listener else "exit 1"};;\n'
+        "  *:8000*) echo 9876;;\n"
+        "  *) exit 1;;\n"
+        "esac",
+    )
+    result = run_recipe("check-ports")
+    assert (result.returncode != 0) == listener
+    assert ("1234" in result.stdout) == listener
+    assert "9876" not in result.stdout
+
+
+@pytest.mark.parametrize("recipe,frontend", [("dev", " mkdocs vue"), ("dev-backend", "")])
+@pytest.mark.parametrize("running", [False, True])
+def test_dev_launch_owns_postgres_only_when_the_configured_port_is_free(
+    recipes: Path, monkeypatch: pytest.MonkeyPatch, recipe: str, frontend: str, running: bool
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost:55438/deploy")
+    stub(
+        recipes,
+        "honcho",
+        'if [ "$1" = run ]; then shift 2; exec "$@"; fi\n'
+        'echo "postgres port=${FASTDEPLOY_DEV_POSTGRES_PORT:-}" >> "$COMMAND_LOG"',
+    )
+    stub(recipes, "lsof", "exit 1")
+    stub(recipes, "pg_isready", f"exit {0 if running else 2}")
+    result = run_recipe(recipe)
+    commands = (recipes / "commands").read_text().splitlines()
+    assert result.returncode == 0, result.stderr
+    assert "pg_isready -q -t 2 -p 55438 -h localhost" in commands
+    assert f"honcho start {'' if running else 'postgres '}uvicorn{frontend}" in commands
+    assert f"postgres port={'' if running else '55438'}" in commands
