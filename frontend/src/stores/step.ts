@@ -314,6 +314,10 @@ export const useSteps = defineStore("steps", {
       try {
         this.inventoryComplete[deploymentId] ??= false;
         const steps: Step[] = [];
+        const hasConflictingOwner = (step: Step) => {
+          const owner = this.steps[step.id]?.deploymentId ?? this.deletedSteps[step.id];
+          return owner !== undefined && owner !== deploymentId;
+        };
         let beforeId: number | null = null;
         let bytes = 0;
         // Count the bytes actually received on the wire, not a re-serialization of parsed JSON.
@@ -331,13 +335,15 @@ export const useSteps = defineStore("steps", {
               this.fetchGenerations[deploymentId] !== generation) return false;
           const page = stepPage(response, deploymentId, beforeId);
           if (steps.length + page.length > INVENTORY_MAX_ROWS) throw new Error("Step inventory is too large.");
-          if (page.some(step => this.steps[step.id] && this.steps[step.id].deploymentId !== deploymentId)) {
+          if (page.some(hasConflictingOwner)) {
             throw new Error("Invalid REST snapshot");
           }
           steps.push(...page);
           if (page.length < 25) break;
           beforeId = page[page.length - 1].id;
         }
+        // Live events can claim IDs from earlier pages while a later page is in flight.
+        if (steps.some(hasConflictingOwner)) throw new Error("Invalid REST snapshot");
         const present = new Set(steps.map(step => step.id));
         this.pruneSuspended++;
         try {

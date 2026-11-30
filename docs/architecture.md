@@ -472,7 +472,10 @@ Step hydration builds a complete isolated snapshot. Every row needs a positive
 safe integer id, the requested deployment id, string name/message, one of
 `pending`, `running`, `success`, `failure`, and `started`/`finished` as null or
 parseable ISO datetime strings. Duplicate ids and ids already owned by another
-cached deployment reject the entire response. Only declared fields are copied;
+cached deployment reject the entire response. Before publishing, the store checks
+ownership across all staged pages again, including ownership recorded by live
+deletion events. A conflict leaves the previous complete inventory and live events
+in place and exposes the existing retry path. Only declared fields are copied;
 unknown keys (including object-method names and camel-case aliases) never enter
 the case/date converter. Dates are normalized before any deletion or insertion.
 A rejected response leaves the step map, deployment map and scroll history intact;
