@@ -1,4 +1,4 @@
-import type { ServiceWithId, Step } from '../src/typings';
+import type { Deployment, ServiceWithId, Step } from '../src/typings';
 import { vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -25,6 +25,7 @@ async function setup(component: any, path: string) {
     { path: '/login', component: Login }, { path: '/', component: { template: '<p>Home</p>' } },
     { path: '/services/:id', component: ServiceDetail },
     { path: '/deployments/:id', component: DeploymentDetail },
+    { path: '/deployments', component: { template: '<p>History</p>' } },
   ] });
   await router.push(path);
   await router.isReady();
@@ -292,4 +293,46 @@ it('shows fixed validation feedback locally and never leaks discarded errors to 
   await page.router.push('/'); await flushPromises();
   expect(store.serviceTokenErrorMessage).toBe('');
   wrapper.unmount();
+});
+
+it.each([false, true])('verifies a live finish once (navigate away: %s)', async (navigateAway) => {
+  const page = await setup(DeploymentDetail, '/deployments/1');
+  const deployments = useDeployments();
+  const steps = useSteps();
+  const started = new Date('2026-11-01T00:00:00Z');
+  const run: Deployment = { id: 1, serviceId: 1, origin: 'fixture', user: 'fixture',
+    type: 'deployment', started, finished: null };
+  deployments.deployments[1] = run;
+  const inventory = deferred<unknown>();
+  const get = vi.fn().mockResolvedValueOnce([]).mockReturnValueOnce(inventory.promise).mockResolvedValue([]);
+  steps.client = { get } as any;
+  const wrapper = page.mount();
+  try {
+    await flushPromises();
+    expect(wrapper.get('.state').text()).toBe('Running');
+    const finished = new Date('2026-11-01T00:00:01Z');
+    const finishEvent: Deployment = { ...run, finished };
+    deployments.onMessage(finishEvent);
+    await flushPromises();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(wrapper.get('.state').text()).toBe('Finished');
+    deployments.onMessage(finishEvent);
+    await flushPromises();
+    expect(get).toHaveBeenCalledTimes(2);
+    if (navigateAway) {
+      await page.router.push('/deployments/2');
+      expect(get.mock.calls[1][1].signal.aborted).toBe(true);
+    }
+    inventory.resolve([{ id: 1, deployment_id: 1, name: 'verified-step', state: 'success',
+      message: '', started: started.toISOString(), finished: finished.toISOString() }]);
+    await flushPromises();
+    if (navigateAway) {
+      expect(steps.getStepsByDeployment(1)).toEqual([]);
+      expect(wrapper.text()).not.toContain('verified-step');
+    } else {
+      expect(wrapper.get('.state').text()).toBe('Succeeded');
+    }
+  } finally {
+    wrapper.unmount();
+  }
 });

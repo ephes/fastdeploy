@@ -383,3 +383,38 @@ it.each(["initial load", "refresh"])("hides old event-only rows after the first 
   expect(store.deployments[2].finished).toBeInstanceOf(Date);
   expect(store.historyDeployments.map((d) => d.id)).toEqual([101, ...page.map((d) => d.id)]);
 });
+
+it("retries the failed continuation cursor and resets retry when changing service", async () => {
+  const store = useDeployments();
+  const first = Array.from({ length: 50 }, (_, i) => row(150 - i));
+  const get = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(page)
+    .mockRejectedValueOnce(new Error("page three failed"))
+    .mockResolvedValueOnce([row(50)])
+    .mockRejectedValueOnce(new Error("new filter failed"))
+    .mockResolvedValueOnce([row(49, 2)]);
+  store.client = { get } as any;
+  const wrapper = mount(DeploymentList, { global: { stubs: { RouterLink: true } } });
+  const click = async (label: string) => {
+    expect(wrapper.get("button").text()).toBe(label);
+    await wrapper.get("button").trigger("click");
+    await flushPromises();
+  };
+  try {
+    await flushPromises();
+    await click("Load more");
+    await click("Load more");
+    const earlier = [...first, ...page].map(({ id }) => id);
+    expect(store.historyIds).toEqual(earlier);
+    await click("Retry history");
+    expect(get.mock.calls.slice(2, 4)).toEqual(Array(2).fill(["deployments/?limit=50&service_id=1&before_id=51"]));
+    expect(store.historyIds).toEqual([...earlier, 50]);
+
+    route.query.serviceId = "2";
+    await flushPromises();
+    await click("Retry history");
+    expect(get.mock.calls.slice(4)).toEqual(Array(2).fill(["deployments/?limit=50&service_id=2"]));
+    expect(store.historyIds).toEqual([49]);
+  } finally {
+    wrapper.unmount();
+  }
+});

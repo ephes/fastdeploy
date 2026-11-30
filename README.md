@@ -232,12 +232,14 @@ using a bulk activity query and locked rechecks. Repeated reads drain the backlo
 Service cards share an index of retained runs. Cards without active runs show the
 latest known completion by finish time, with the larger deployment ID breaking ties.
 Deployment history uses bounded pages: the UI shows the newest 50 deployments and
-loads older pages with **Load more**. API consumers use `limit` (default 50, maximum
+loads older pages with **Load more**. **Retry history** repeats the failed page
+and keeps previously loaded pages when retrying **Load more**. API consumers use `limit` (default 50, maximum
 200), `before_id` and optional `service_id`; see [the paging contract](docs/endpoints.md#get-deployments).
 
 Step inventories also use bounded descending id pages (25 rows, `before_id`);
 the frontend traverses at most 1,000 rows / 8 MiB within 30 seconds before marking an inventory complete and preserves
-intervening WebSocket updates/deletions. See [step pagination](docs/endpoints.md#get-steps).
+intervening WebSocket updates/deletions. An open deployment detail fetches a fresh
+step inventory when the run finishes so it can verify the final outcome. See [step pagination](docs/endpoints.md#get-steps).
 
 The frontend HTTP client caps success and error bodies at 1 MiB before JSON decoding,
 including chunked bodies and incorrect Content-Length headers. It limits each

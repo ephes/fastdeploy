@@ -56,10 +56,12 @@ async function fetchSteps() {
     if (refresh === controller) refresh = undefined;
   }
 }
-watch(deploymentId, (id) => {
-  deploymentStore.displayedDeploymentId = id;
-  deploymentStore.pruneHistory();
-  void fetchSteps();
+watch([deploymentId, () => !!deployment.value?.finished], ([id, finished], [previousId, wasFinished]) => {
+  if (id !== previousId) {
+    deploymentStore.displayedDeploymentId = id;
+    deploymentStore.pruneHistory();
+  }
+  if (id !== previousId || (finished && !wasFinished)) void fetchSteps();
 }, { immediate: true });
 onBeforeUnmount(() => {
   refresh?.abort();

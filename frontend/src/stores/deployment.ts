@@ -43,6 +43,7 @@ export const useDeployments = defineStore("deployments", {
       historyHasMore: true,
       historyLoading: false,
       historyError: "",
+      historyRetryAppend: false,
       historyGeneration: 0,
       client: getClient(),
     };
@@ -260,6 +261,10 @@ export const useDeployments = defineStore("deployments", {
       }
       if (isCurrent() && !this.historyError) this.historyRestorePages = null;
     },
+    retryHistory() {
+      if (this.historyLoading || !this.historyError) return;
+      return this.fetchDeployments(this.historyServiceId, this.historyRetryAppend);
+    },
     /** Replace the history window or append one bounded page. */
     async fetchDeployments(serviceId?: number, loadMore = false, ownsRefresh: () => boolean = () => true) {
       if (loadMore && (this.historyLoading || !this.historyHasMore)) return;
@@ -277,13 +282,19 @@ export const useDeployments = defineStore("deployments", {
       const ownsHistory = () => isCurrentSession() && generation === this.historyGeneration;
       const isCurrent = () => ownsHistory() && ownsRefresh();
       // A refresh that loses its owner must settle with retry feedback.
-      const historyError = "Could not load deployment history. Try again.";
+      const reportFailure = () => {
+        if (!ownsHistory()) return;
+        // Failed requests leave historyBeforeId at the cursor they used.
+        this.historyRetryAppend = loadMore;
+        this.historyError = "Could not load deployment history. Try again.";
+      };
       const changed = markRaw(new Set<number>());
       const startedMeanwhile = markRaw(new Set<number>());
       this.pendingFetches.push(changed);
       this.pendingStarts.push(startedMeanwhile);
       this.historyLoading = true;
       this.historyError = "";
+      this.historyRetryAppend = false;
       const requestedServiceId = this.historyServiceId;
       const beforeId = loadMore ? this.historyBeforeId : null;
       const params = new URLSearchParams({ limit: String(HISTORY_PAGE_SIZE) });
@@ -292,7 +303,7 @@ export const useDeployments = defineStore("deployments", {
       try {
         const response = await this.client.get<unknown>(`deployments/?${params}`);
         if (!isCurrent()) {
-          if (ownsHistory()) this.historyError = historyError;
+          reportFailure();
           return;
         }
         const deployments = deploymentPage(response, requestedServiceId, beforeId);
@@ -339,7 +350,7 @@ export const useDeployments = defineStore("deployments", {
           this.historyIds = this.historyIds.filter((id) => id >= oldestId);
         }
       } catch {
-        if (ownsHistory()) this.historyError = historyError;
+        reportFailure();
       } finally {
         this.pendingFetches = this.pendingFetches.filter((pending) => pending !== changed);
         this.pendingStarts = this.pendingStarts.filter((pending) => pending !== startedMeanwhile);
