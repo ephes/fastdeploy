@@ -56,9 +56,13 @@ test('conflicting REST row type leaves the previous history page usable', async 
     id, service_id: 1, origin: 'fixture', user: 'synthetic',
     started: '2026-11-01T00:00:00Z', finished: null,
   });
-  await intercept(page, '{"access_token":"synthetic"}', url => url.searchParams.has('before_id')
-    ? [{ ...row(1), type: 'step' }]
-    : Array.from({ length: 50 }, (_, index) => row(51 - index)));
+  const cursors: (string | null)[] = [];
+  await intercept(page, '{"access_token":"synthetic"}', url => {
+    cursors.push(url.searchParams.get('before_id'));
+    return url.searchParams.has('before_id')
+      ? [{ ...row(1), type: 'step' }]
+      : Array.from({ length: 50 }, (_, index) => row(51 - index));
+  });
   await page.routeWebSocket('ws://localhost:8000/**', ws => {
     ws.onMessage(() => ws.send('{"type":"authentication","status":"success"}'));
   });
@@ -70,5 +74,11 @@ test('conflicting REST row type leaves the previous history page usable', async 
   await expect(page.getByRole('link', { name: 'details for 1', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'details for 51', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Retry history', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Load more', exact: true })).toBeEnabled();
+  // Retry repeats the failed page cursor instead of restarting from page one.
+  await expect.poll(() => cursors.filter(cursor => cursor === '2').length).toBe(2);
+  expect(cursors.filter(cursor => cursor === null)).toHaveLength(1);
+  await expect(page.getByRole('alert')).toContainText('Could not load deployment history');
+  await expect(page.getByRole('link', { name: 'details for 51', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'details for 1', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Retry history', exact: true })).toBeEnabled();
 });
