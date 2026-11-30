@@ -57,14 +57,22 @@ async def test_successful_cli_transfers_ownership(monkeypatch):
     uow.close.assert_not_awaited()
 
 
-async def test_close_attempts_remaining_resources_if_session_and_connection_fail():
+@pytest.mark.parametrize("primary_type", [RuntimeError, asyncio.CancelledError])
+async def test_close_preserves_first_failure_and_retires_all_resources(primary_type: type[BaseException]) -> None:
+    primary = primary_type("synthetic session failure")
     engine = SimpleNamespace(dispose=AsyncMock())
     uow = SqlAlchemyUnitOfWork(engine, Mock())
-    uow.session = SimpleNamespace(close=AsyncMock(side_effect=RuntimeError("session")))
-    connection = SimpleNamespace(close=AsyncMock(side_effect=RuntimeError("connection")))
+    session = SimpleNamespace(close=AsyncMock(side_effect=primary))
+    connection = SimpleNamespace(close=AsyncMock(side_effect=OSError("synthetic connection failure")))
+    uow.session = session
     uow.connection = connection
-    with pytest.raises(RuntimeError):
+    with pytest.raises(primary_type) as caught:
         await uow.close()
+    await uow.close()
+
+    assert caught.value is primary
+    assert caught.value.__notes__ == ["uow_connection_close_failed category=OSError"]
+    session.close.assert_awaited_once()
     engine.dispose.assert_awaited_once()
     connection.close.assert_awaited_once()
 
@@ -145,4 +153,4 @@ async def test_request_cleanup_logging_failure_preserves_primary_and_retires_res
     session.close.assert_awaited_once_with()
     connection.close.assert_awaited_once_with()
     engine.dispose.assert_not_awaited()
-    log_error.assert_called_once_with("request_cleanup_failed category=%s", "OSError")
+    log_error.assert_called_once_with("request_cleanup_failed category=%s", "ValueError")

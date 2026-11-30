@@ -113,16 +113,24 @@ class SqlAlchemyUnitOfWork(AbstractUnitOfWork):
         connection, self.connection = self.connection, None
         engine = self.engine if self.owns_engine and self._engine_needs_disposal else None
         self._engine_needs_disposal = False
-        try:
-            if session is not None:
-                await session.close()
-        finally:
+        cleanup = (
+            ("uow_session_close_failed", session.close if session is not None else None),
+            ("uow_connection_close_failed", connection.close if connection is not None else None),
+            ("uow_engine_dispose_failed", engine.dispose if engine is not None else None),
+        )
+        first_error: BaseException | None = None
+        for category, retire in cleanup:
+            if retire is None:
+                continue
             try:
-                if connection is not None:
-                    await connection.close()
-            finally:
-                if engine is not None:
-                    await engine.dispose()
+                await retire()
+            except BaseException as error:
+                if first_error is None:
+                    first_error = error
+                else:
+                    first_error.add_note(f"{category} category={type(error).__name__[:100]}")
+        if first_error is not None:
+            raise first_error
 
     async def __aenter__(self):
         self.services = repository.SqlAlchemyServiceRepository(self.session)

@@ -785,7 +785,9 @@ Cancellation or process-exit signals raised during rollback propagate directly.
 Request teardown still attempts session and connection closure. When the request
 is already failing, a close failure produces a best-effort category diagnostic
 and the original request error or cancellation propagates. CLI-owned UOWs also
-dispose their engine.
+dispose their engine. A UOW close attempts each owned resource once in session,
+connection and engine order. It raises the first cleanup error or cancellation
+and adds notes with the resource and exception categories of later failures.
 
 ### Step lifecycle and scroll ownership
 
