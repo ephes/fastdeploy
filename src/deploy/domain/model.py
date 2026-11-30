@@ -1,6 +1,7 @@
 import abc
 import json
 from collections.abc import Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -605,20 +606,16 @@ def sync_services(
     updated_services = []
     target_name_lookup = {service.name: service for service in target_services}
     for service in source_snapshot:
-        if service.name in target_name_lookup:
-            # service exists in target, check if it needs to be updated
-            target_service = target_name_lookup[service.name]
-            if target_service.data != service.data:
-                # it's sufficient to check if the data is different, because
-                # if name differs, it's a new/deleted service
-                target_service.data = service.data
-                # use target_service to keep the id
-                updated_services.append(target_service)
-                target_service.update()
+        data = deepcopy(service.data)
+        target_service = target_name_lookup.get(service.name)
+        if target_service is None:
+            target_service = Service(id=service.id, name=service.name, data=data)
+        elif target_service.data == data:
+            continue
         else:
-            # service does not exist in target, add it
-            updated_services.append(service)
-            service.update()
+            target_service.data = data
+        updated_services.append(target_service)
+        target_service.update()
 
     return updated_services, deleted_services
 

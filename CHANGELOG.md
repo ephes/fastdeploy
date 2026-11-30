@@ -18,6 +18,7 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Preserve the accepted configuration in synced services and their update events when source data changes in memory.
 - Reject duplicate source service names before applying any service sync changes, including forced syncs.
 - Preserve startup, request and lifespan failures when logging a database cleanup error also fails.
 - Preserve the first database resource cleanup error or cancellation and retain later failures as category notes.
