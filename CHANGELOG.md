@@ -385,6 +385,8 @@ Unreleased
   environment and interactive credentials without exposing passwords or hashes.
 
 ### Security
+- Update the development-only `mistune` dependency (via `nbconvert`) from 3.3.3 to 3.4.0 to
+  resolve CVE-2026-97698 and CVE-2026-97699. No runtime change or deployment required.
 - Admit websocket client frames before JSON decoding: only text frames of at most 8 KiB
   holding one JSON object without duplicate member names are decoded, and an `access_token`
   must be a nonempty string of at most 4,096 characters. Other frames close the connection
