@@ -35,10 +35,14 @@ def main() -> None:
             return
         if status != 2:
             raise SystemExit("Could not check the configured development PostgreSQL endpoint.")
-    listener = subprocess.run(
-        ["lsof", "-nP", "-a", f"-tiTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True, check=False
-    )
-    if listener.stdout.strip():
+    try:
+        listener = subprocess.run(
+            ["lsof", "-nP", "-a", f"-tiTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True, check=False
+        )
+    except FileNotFoundError:
+        # Like the check-ports recipe, treat a missing lsof as a free port.
+        listener = None
+    if listener is not None and listener.stdout.strip():
         raise SystemExit(f"Port {port} already in use (PostgreSQL). PID: {listener.stdout.strip()}")
     print(port)
 

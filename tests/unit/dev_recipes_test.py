@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -114,3 +115,24 @@ def test_dev_launch_owns_postgres_only_when_the_configured_port_is_free(
     assert "pg_isready -q -t 2 -p 55438 -h localhost" in commands
     assert f"honcho start {'' if running else 'postgres '}uvicorn{frontend}" in commands
     assert f"postgres port={'' if running else '55438'}" in commands
+
+
+def test_dev_postgres_treats_missing_lsof_as_a_free_port(tmp_path: Path) -> None:
+    stub(tmp_path, "pg_isready", "exit 2")
+    env = {
+        "PATH": str(tmp_path),
+        "COMMAND_LOG": str(tmp_path / "commands"),
+        "DATABASE_URL": "postgresql+asyncpg://localhost:55439/deploy",
+        "PYTHONPATH": str(ROOT / "src"),
+        "SECRET_KEY": "test-secret-key",
+        "PATH_FOR_DEPLOY": str(tmp_path),
+    }
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "dev_postgres.py")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "55439"

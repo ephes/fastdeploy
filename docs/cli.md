@@ -35,7 +35,7 @@ just dev            # Start all services
 - `just syncservices` - Sync services from filesystem to database
 
 ### Development Server
-- `just dev` - Start all services (postgres, fastapi, frontend, docs)
+- `just dev` - Start FastAPI, the frontend and docs, and start local PostgreSQL only if needed
 - `just dev-backend` - Start FastAPI and start local PostgreSQL only if needed
 - `just postgres` - Start PostgreSQL only
 - `just fastapi` - Start FastAPI server only
