@@ -18,6 +18,7 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Use the configured service token lifetime cap in the dashboard and validate whole days before issuance.
 - Check development web ports for TCP listeners and reuse preexisting PostgreSQL when launching Honcho.
 - Copy only the schema into the local test database in one transaction and propagate database setup errors.
 - Verify the final step inventory when an open deployment finishes and retry history at the failed page.

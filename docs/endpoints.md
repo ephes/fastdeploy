@@ -27,6 +27,11 @@ username=<username>&password=<password>
   password is refused as well. A successful login clears the count of that user name and address. Tokens
   that were already issued keep working.
 
+### GET /frontend-config
+
+Public dashboard policy. Returns `{"service_token_max_expire_days": 90}` with
+the server's effective value (1–3650) and `Cache-Control: no-store`.
+
 ### POST /service-token
 **Purpose**: Generate service token for deployments
 **Authentication**: User token for a user listed in `SERVICE_TOKEN_ADMIN_USERS`; otherwise **403**
@@ -605,6 +610,7 @@ handlers run. Deployed-service insertion emits no stdout output.
 |----------|-------------------|
 | `POST /token` | None (username/password) |
 | `GET /users/me` | User Token |
+| `GET /frontend-config` | None |
 | `POST /service-token` | Administrator user token (`SERVICE_TOKEN_ADMIN_USERS`) |
 | `DELETE /service-token/{jti}` | Administrator user token (`SERVICE_TOKEN_ADMIN_USERS`) |
 | `GET /services/*` | User Token |

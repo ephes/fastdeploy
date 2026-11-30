@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useSettings } from '../stores/config';
 import { useServices } from '../stores/service';
 import { rememberSession } from '../stores/session';
 
@@ -10,7 +11,27 @@ serviceStore.serviceTokenErrorMessage = "";
 const serviceId = computed(() => Number(route.params.id));
 const service = computed(() => serviceStore.services[serviceId.value]);
 const origin = ref('');
-const expirationInDays = ref(7);
+const expirationInDays = ref<number | string>(7);
+const lifetimeInvalid = ref(false);
+const settings = useSettings();
+const maxDays = ref<number | null>(null);
+const policyError = ref(false);
+const policyRetry = ref(0);
+watch([() => settings.api, policyRetry], async (_, __, onCleanup) => {
+  const request = new AbortController();
+  onCleanup(() => request.abort());
+  maxDays.value = null;
+  policyError.value = false;
+  try {
+    const maximum = await settings.fetchServiceTokenMaxDays(request.signal);
+    if (request.signal.aborted) return;
+    expirationInDays.value = Math.min(7, maximum);
+    lifetimeInvalid.value = false;
+    maxDays.value = maximum;
+  } catch {
+    if (!request.signal.aborted) policyError.value = true;
+  }
+}, { immediate: true });
 const serviceToken = ref<string | null>(null);
 const tokenError = ref('');
 const pending = ref(false);
@@ -21,12 +42,19 @@ watch([serviceId, () => service.value?.id, () => service.value?.name], () => {
   serviceStore.serviceTokenErrorMessage = "";
   serviceToken.value = null;
   tokenError.value = '';
+  lifetimeInvalid.value = false;
   origin.value = '';
   pending.value = false;
 }, { flush: 'sync' });
 
 async function getServiceToken() {
-  if (!service.value || pending.value) return;
+  if (!service.value || pending.value || maxDays.value === null) return;
+  const days = expirationInDays.value;
+  if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > maxDays.value) {
+    lifetimeInvalid.value = true;
+    return;
+  }
+  lifetimeInvalid.value = false;
   const current = ++generation;
   const isCurrentSession = rememberSession();
   const name = service.value.name;
@@ -34,7 +62,7 @@ async function getServiceToken() {
   serviceToken.value = null;
   tokenError.value = '';
   try {
-    const result = await serviceStore.fetchServiceToken(name, origin.value, expirationInDays.value, message => {
+    const result = await serviceStore.fetchServiceToken(name, origin.value, days, message => {
       if (current === generation && isCurrentSession()) tokenError.value = message;
     });
     if (current !== generation || !isCurrentSession()) return;
@@ -66,17 +94,27 @@ async function getServiceToken() {
         With a service token another system, for example a CI job, can start deployments of this service.
       </p>
       <p v-if="tokenError" role="alert">{{ tokenError }}</p>
-      <div class="fields">
+      <div v-if="policyError">
+        <p role="alert">Could not load the service token lifetime limit.</p>
+        <button type="button" @click="policyRetry++">Retry token policy</button>
+      </div>
+      <p v-else-if="maxDays === null" role="status">Loading service token policy…</p>
+      <form v-else class="fields" @submit.prevent="getServiceToken">
         <div class="field origin">
           <label for="token-origin">Origin</label>
           <input id="token-origin" v-model="origin" placeholder="github" autocomplete="off" autocapitalize="off" spellcheck="false" />
         </div>
         <div class="field days">
           <label for="token-days">Expiration in days</label>
-          <input id="token-days" v-model="expirationInDays" type="number" min="1" max="90" />
+          <input id="token-days" v-model="expirationInDays" type="number" required min="1" :max="maxDays" step="1"
+            :aria-invalid="lifetimeInvalid || undefined" :aria-describedby="lifetimeInvalid ? 'token-days-error' : undefined"
+            @invalid="lifetimeInvalid = true" @input="lifetimeInvalid = false" />
+          <p v-if="lifetimeInvalid" id="token-days-error" class="field-error" role="alert">
+            Enter a whole number from 1 to {{ maxDays }}.
+          </p>
         </div>
-        <button class="primary" :disabled="pending" @click="getServiceToken">{{ pending ? 'Issuing token…' : 'Get Service Token' }}</button>
-      </div>
+        <button type="submit" class="primary" :disabled="pending">{{ pending ? 'Issuing token…' : 'Get Service Token' }}</button>
+      </form>
       <div v-if="serviceToken" class="issued">
         <h3>Service Token</h3>
         <pre>{{ serviceToken }}</pre>
@@ -103,6 +141,7 @@ async function getServiceToken() {
 .field.origin { flex: 1 1 14rem; }
 .field.days { flex: 0 1 10rem; }
 .fields button { min-height: 2.5rem; }
+.token .field-error { margin: 0.25rem 0 0; color: var(--fail); font-size: 0.875rem; }
 
 .issued {
   margin-top: 1.25rem;

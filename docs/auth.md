@@ -90,7 +90,10 @@ token to an existing user and does not grant that user API issuance rights.
 {"type": "service", "service": "<service_name>", "origin": "<origin>", "user": "<creator>", "jti": "<token id>", "exp": "<expiration>"}
 ```
 
-**Expiration Range**: 1 day by default, at most `SERVICE_TOKEN_MAX_EXPIRE_DAYS` (default 90)
+**Expiration Range**: 1 day by default in the API, at most `SERVICE_TOKEN_MAX_EXPIRE_DAYS` (default 90).
+The dashboard starts at seven days or the configured cap, whichever is lower.
+The token form accepts whole numbers within the server's range and supports
+submission with Enter.
 
 **Revocation**: Every issued service token is recorded in the `service_token` table with its id
 (`jti`), service, origin, user and expiry. A service token is only accepted while its record exists,
