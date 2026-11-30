@@ -72,19 +72,29 @@ export const useDeployments = defineStore("deployments", {
           return state.deployments;
         }
       },
-  /**
-   * Get currently active deployments by service id.
-   *
-   * @param serviceId {number}
-   * @returns {DeploymentById}
-   */
-  getActiveDeploymentsByService:
-    (state) => (serviceId: number): DeploymentById => {
-      return Object.fromEntries(
-        Object.entries(state.deployments).filter(
-          ([deploymentId, deployment]) => deployment.serviceId === serviceId && !deployment.finished
-        )
-      );
+    serviceProgress(state) {
+      const active = new Map<number, DeploymentById>();
+      const lastFinished = new Map<number, Deployment>();
+      for (const deployment of Object.values(state.deployments)) {
+        const { serviceId, id, finished } = deployment;
+        if (!finished) {
+          const runs = active.get(serviceId) ?? {};
+          runs[id] = deployment;
+          active.set(serviceId, runs);
+        } else {
+          const last = lastFinished.get(serviceId);
+          const completion = finished.getTime();
+          const lastCompletion = last?.finished?.getTime();
+          if (!last || lastCompletion === undefined || completion > lastCompletion
+              || (completion === lastCompletion && id > last.id)) {
+            lastFinished.set(serviceId, deployment);
+          }
+        }
+      }
+      return { active, lastFinished };
+    },
+    getActiveDeploymentsByService(): (serviceId: number) => DeploymentById {
+      return (serviceId) => this.serviceProgress.active.get(serviceId) ?? {};
     },
     /**
      * Get finished vs all step count by deployment id.

@@ -18,6 +18,7 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Index retained deployments once for the service list and show the last run by completion time.
 - Preserve HTTP refusal status when the frontend discards an oversized body, so service deletion still shows the appropriate feedback.
 - Show generic refusal feedback for a deployment start HTTP 409 whose reason is unavailable, instead of claiming a deployment is running.
 - Report services removed by a concurrent request as skipped during sync and avoid duplicate deletion events and token revocation.
