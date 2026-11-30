@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from deploy.domain import commands, model
+from deploy.domain import commands, events, model
 
 # test domain.model.sync_services
 
@@ -28,6 +28,27 @@ def test_sync_services_update():
     updated_services, deleted_services = model.sync_services(services_from_fs, services_from_db)
     assert updated_services == [model.Service(**{**services_from_fs[0].model_dump(), "id": 1})]
     assert deleted_services == []
+
+
+@pytest.mark.parametrize("existing_id", [None, 42], ids=["insert", "update"])
+def test_sync_services_snapshots_nested_source_data(existing_id: int | None) -> None:
+    source = model.Service(name="example", data={"steps": [{"name": "accepted"}]})
+    targets = [model.Service(id=existing_id, name=source.name)] if existing_id is not None else []
+
+    (synced,), deleted = model.sync_services([source], targets)
+
+    assert deleted == []
+    assert synced.id == existing_id
+    if targets:
+        assert synced is targets[0]
+    else:
+        synced.id = 43  # A new service receives its ID before events are materialized.
+    source.data["steps"][0]["name"] = "mutated"
+    synced.raise_recorded_events()
+
+    accepted = {"steps": [{"name": "accepted"}]}
+    assert synced.data == accepted
+    assert synced.events == [events.ServiceUpdated(id=synced.id, name="example", data=accepted)]
 
 
 def test_sync_services_delete():

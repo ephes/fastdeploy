@@ -42,7 +42,7 @@ from deploy.auth import ServiceTokenIssueRefused, get_password_hash, issue_servi
 from deploy.bootstrap import get_bus_for_cli  # noqa
 from deploy.config import settings  # noqa
 from deploy.domain import commands, events  # noqa
-from deploy.domain.model import ServiceSyncRefused, ServiceTokenNotFound  # noqa
+from deploy.domain.model import DuplicateServiceName, ServiceSyncRefused, ServiceTokenNotFound  # noqa
 
 
 CWD = str(Path(__file__).parent.resolve())
@@ -140,7 +140,7 @@ def syncservices(
     rprint("syncing services")
     try:
         result = asyncio.run(_syncservices(force))
-    except ServiceConfigError as e:
+    except (ServiceConfigError, DuplicateServiceName) as e:
         typer.echo(f"sync refused: {e}", err=True)
         sys.exit(1)
     except ServiceSyncRefused as e:

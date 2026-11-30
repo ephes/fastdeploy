@@ -113,6 +113,10 @@ A services directory that cannot be listed, or that exceeds the source admission
 **Authentication**: User token required
 **Query Parameters**: `force` (optional, default `false`), `confirmation` (optional, from a 409 response)
 
+Service names must be unique in the source inventory. Duplicate names return
+**422 Unprocessable Content** with the duplicate name in `detail` before any
+changes are applied. This validation also applies to forced syncs.
+
 Services that have no directory in the services directory are deleted together with all of their
 deployments and steps. Two guards protect against wiping the history by accident:
 
@@ -129,6 +133,10 @@ If another request removes a candidate after enumeration and before sync locks
 its row, sync reports it in `skipped` with reason `service already removed`.
 Only the request that removes the row revokes its tokens and publishes the
 deletion event.
+
+Sync copies the source configuration, including nested values, before applying
+each addition or edit. Database writes and sync events use that copy. Edits keep
+the existing service ID.
 
 All additions, edits and deletions in a sync commit together. A database failure
 rolls back service changes and history cascades, and publishes no success events;
