@@ -18,6 +18,11 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Use the configured service token lifetime cap in the dashboard and validate whole days before issuance.
+- Check development web ports for TCP listeners and reuse preexisting PostgreSQL when launching Honcho.
+- Copy only the schema into the local test database in one transaction and propagate database setup errors.
+- Verify the final step inventory when an open deployment finishes and retry history at the failed page.
+- Index retained deployments once for the service list and show the last run by completion time.
 - Preserve HTTP refusal status when the frontend discards an oversized body, so service deletion still shows the appropriate feedback.
 - Show generic refusal feedback for a deployment start HTTP 409 whose reason is unavailable, instead of claiming a deployment is running.
 - Report services removed by a concurrent request as skipped during sync and avoid duplicate deletion events and token revocation.

@@ -65,7 +65,7 @@ watch(serviceId, (id) => deploymentStore.fetchDeployments(id), { immediate: true
     <div class="more">
       <p v-if="deploymentStore.historyError" role="alert">{{ deploymentStore.historyError }}</p>
       <button v-if="deploymentStore.historyError" :disabled="deploymentStore.historyLoading"
-        @click="deploymentStore.fetchDeployments(serviceId)">Retry history</button>
+        @click="deploymentStore.retryHistory()">Retry history</button>
       <button v-else-if="deploymentStore.historyHasMore" :disabled="deploymentStore.historyLoading"
         @click="deploymentStore.fetchDeployments(serviceId, true)">
         {{ deploymentStore.historyLoading ? 'Loading…' : 'Load more' }}

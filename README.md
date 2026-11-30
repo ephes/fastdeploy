@@ -26,7 +26,7 @@ just db-create      # Create deploy and deploy_test databases
 just createuser     # Create initial user
 
 # Start all development services
-just dev            # Starts postgres, fastapi, frontend, and docs
+just dev            # Starts fastapi, frontend, docs, and PostgreSQL if needed
 
 # Note: The project uses a src layout for Python code.
 # The backend package 'deploy' is located at src/deploy/
@@ -62,8 +62,21 @@ python commands.py createuser  # will also create the tables
 
 # Create a test database and copy the schema over
 createdb deploy_test
-pg_dump deploy | psql deploy_test
+(
+  set -e
+  schema=$(mktemp)
+  trap 'rm -f "$schema"' EXIT
+  pg_dump --schema-only deploy > "$schema"
+  psql -X --set=ON_ERROR_STOP=1 --single-transaction --dbname=deploy_test --file "$schema"
+)
 ```
+
+`just db-create` checks the PostgreSQL catalogs before creating databases or the
+`deploy` role. A catalog or creation error stops setup. It restores only the
+development schema into `deploy_test` in a single transaction. Existing test
+objects and rows are preserved. If the dump conflicts with an existing object,
+the schema restore fails and rolls back. Use an empty test database for a fresh
+schema copy.
 
 ## Configuration
 
@@ -185,7 +198,7 @@ split into words and shell syntax in it has no effect.
 ### Running the development server
 
 ```shell
-# Start all services (postgres, fastapi, frontend, docs)
+# Start FastAPI, the frontend, docs, and PostgreSQL if needed
 just dev
 
 # Or start individual services
@@ -197,6 +210,12 @@ just docs-serve    # MkDocs documentation
 # Or use honcho directly
 honcho start
 ```
+
+`just dev` and `just dev-backend` check for local TCP listeners on the web
+ports they use. They read the same database configuration as the Honcho backend
+and reuse an existing local PostgreSQL server at that endpoint. When the local
+port is free, Honcho starts the checkout's database on that port. Remote,
+multi-host, and explicit socket-directory endpoints are externally managed.
 
 ### Running tests
 
@@ -229,13 +248,17 @@ DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost/deploy_test just t
 
 History reads reconcile at most 50 oldest eligible orphaned deployments per request,
 using a bulk activity query and locked rechecks. Repeated reads drain the backlog.
+Service cards share an index of retained runs. Cards without active runs show the
+latest known completion by finish time, with the larger deployment ID breaking ties.
 Deployment history uses bounded pages: the UI shows the newest 50 deployments and
-loads older pages with **Load more**. API consumers use `limit` (default 50, maximum
+loads older pages with **Load more**. **Retry history** repeats the failed page
+and keeps previously loaded pages when retrying **Load more**. API consumers use `limit` (default 50, maximum
 200), `before_id` and optional `service_id`; see [the paging contract](docs/endpoints.md#get-deployments).
 
 Step inventories also use bounded descending id pages (25 rows, `before_id`);
 the frontend traverses at most 1,000 rows / 8 MiB within 30 seconds before marking an inventory complete and preserves
-intervening WebSocket updates/deletions. See [step pagination](docs/endpoints.md#get-steps).
+intervening WebSocket updates/deletions. An open deployment detail fetches a fresh
+step inventory when the run finishes so it can verify the final outcome. See [step pagination](docs/endpoints.md#get-steps).
 
 The frontend HTTP client caps success and error bodies at 1 MiB before JSON decoding,
 including chunked bodies and incorrect Content-Length headers. It limits each

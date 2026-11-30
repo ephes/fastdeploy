@@ -48,11 +48,19 @@ it.each([
   expect(wrapper.get('.state').text()).toBe(label);
 });
 
-it('does not report success for a deployment that finished after its steps were loaded', async () => {
-  const { wrapper } = await open(vi.fn().mockResolvedValue([row(2, 'success'), row(1, 'success')]), null);
+it('waits for a post-finish inventory before reporting success', async () => {
+  const rows = [row(2, 'success'), row(1, 'success')];
+  let resolve!: (inventory: typeof rows) => void;
+  const finalInventory = new Promise<typeof rows>(yes => { resolve = yes; });
+  const get = vi.fn().mockResolvedValueOnce(rows).mockReturnValueOnce(finalInventory);
+  const { wrapper } = await open(get, null);
   await flushPromises();
   expect(wrapper.get('.state').text()).toBe('Running');
   useDeployments().deployments[1].finished = new Date(60_000);
   await flushPromises();
   expect(wrapper.get('.state').text()).toBe('Finished');
+  resolve(rows);
+  await flushPromises();
+  expect(wrapper.get('.state').text()).toBe('Succeeded');
+  wrapper.unmount();
 });

@@ -1,4 +1,4 @@
-import type { ServiceWithId, Step } from '../src/typings';
+import type { Deployment, ServiceWithId, Step } from '../src/typings';
 import { vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -11,6 +11,8 @@ import { useServices } from '../src/stores/service';
 import { useDeployments } from '../src/stores/deployment';
 import { useSteps } from '../src/stores/step';
 
+afterEach(() => vi.restoreAllMocks());
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -19,12 +21,17 @@ function deferred<T>() {
 }
 
 async function setup(component: any, path: string) {
+  if (component === ServiceDetail) {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ service_token_max_expire_days: 90 })));
+  }
   const pinia = createPinia();
   setActivePinia(pinia);
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/login', component: Login }, { path: '/', component: { template: '<p>Home</p>' } },
     { path: '/services/:id', component: ServiceDetail },
     { path: '/deployments/:id', component: DeploymentDetail },
+    { path: '/deployments', component: { template: '<p>History</p>' } },
   ] });
   await router.push(path);
   await router.isReady();
@@ -75,14 +82,14 @@ it('reacts to late services and route changes and fences an old token response',
   expect(wrapper.text()).toContain('first');
   expect(wrapper.get('label[for="token-origin"]').text()).toContain('Origin');
   await wrapper.get('#token-origin').setValue('fixture');
-  await wrapper.get('button').trigger('click');
+  await wrapper.get('form').trigger('submit');
   await page.router.push('/services/2'); await flushPromises();
   expect(wrapper.text()).toContain('second');
   expect(wrapper.text()).not.toContain('first');
   old.resolve({ service_token: 'old-token', token_type: 'bearer' }); await flushPromises();
   expect(wrapper.text()).not.toContain('old-token');
   await wrapper.get('#token-origin').setValue('new-origin');
-  await wrapper.get('button').trigger('click'); await flushPromises();
+  await wrapper.get('form').trigger('submit'); await flushPromises();
   expect(fetch).toHaveBeenLastCalledWith('second', 'new-origin', 7, expect.any(Function));
   expect(wrapper.text()).toContain('current-token');
   await page.router.push('/services/9'); await flushPromises();
@@ -100,13 +107,14 @@ it('retires pending and displayed tokens when the service changes at the same ro
   const post = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
   store.client = { post } as any;
   const wrapper = page.mount();
+  await flushPromises();
 
-  await wrapper.get('button').trigger('click');
+  await wrapper.get('form').trigger('submit');
   store.onMessage({ type: 'service', id: 1, deleted: true } as Pick<ServiceWithId, "type" | "id" | "deleted">);
   store.onMessage({ type: 'service', id: 1, name: 'replacement', data: {} } as ServiceWithId);
   await flushPromises();
   expect(wrapper.get('button').attributes('disabled')).toBeUndefined();
-  await wrapper.get('button').trigger('click');
+  await wrapper.get('form').trigger('submit');
 
   old.resolve({ service_token: 'obsolete-token', token_type: 'bearer' });
   await flushPromises();
@@ -162,7 +170,8 @@ it('shows current token failure feedback without stale service details', async (
   store.services[1] = { id: 1, name: 'fixture-service', data: {} };
   vi.spyOn(store, 'fetchServiceToken').mockResolvedValue(null);
   const wrapper = page.mount();
-  await wrapper.get('button').trigger('click'); await flushPromises();
+  await flushPromises();
+  await wrapper.get('form').trigger('submit'); await flushPromises();
   expect(wrapper.get('[role="alert"]').text()).toContain('Could not issue');
   expect(wrapper.get('button').attributes('disabled')).toBeUndefined();
   wrapper.unmount();
@@ -280,9 +289,10 @@ it('shows fixed validation feedback locally and never leaks discarded errors to 
   store.client = { post: vi.fn().mockReturnValueOnce(old.promise).mockRejectedValueOnce({ response: { status: 422 }, body: { detail: 'origin must not be empty' } }) } as any;
   const wrapper = page.mount();
   expect(store.serviceTokenErrorMessage).toBe('');
-  await wrapper.get('button').trigger('click');
+  await flushPromises();
+  await wrapper.get('form').trigger('submit');
   await page.router.push('/services/2'); await flushPromises();
-  await wrapper.get('button').trigger('click'); await flushPromises();
+  await wrapper.get('form').trigger('submit'); await flushPromises();
   expect(wrapper.get('[role="alert"]').text()).toContain('Check your permissions and inputs');
   expect(wrapper.text()).not.toContain('origin must not be empty');
   old.reject({ response: { status: 403 }, body: { detail: 'obsolete-first-error' } }); await flushPromises();
@@ -292,4 +302,119 @@ it('shows fixed validation feedback locally and never leaks discarded errors to 
   await page.router.push('/'); await flushPromises();
   expect(store.serviceTokenErrorMessage).toBe('');
   wrapper.unmount();
+});
+
+it.each([false, true])('verifies a live finish once (navigate away: %s)', async (navigateAway) => {
+  const page = await setup(DeploymentDetail, '/deployments/1');
+  const deployments = useDeployments();
+  const steps = useSteps();
+  const started = new Date('2026-11-01T00:00:00Z');
+  const run: Deployment = { id: 1, serviceId: 1, origin: 'fixture', user: 'fixture',
+    type: 'deployment', started, finished: null };
+  deployments.deployments[1] = run;
+  const inventory = deferred<unknown>();
+  const get = vi.fn().mockResolvedValueOnce([]).mockReturnValueOnce(inventory.promise).mockResolvedValue([]);
+  steps.client = { get } as any;
+  const wrapper = page.mount();
+  try {
+    await flushPromises();
+    expect(wrapper.get('.state').text()).toBe('Running');
+    const finished = new Date('2026-11-01T00:00:01Z');
+    const finishEvent: Deployment = { ...run, finished };
+    deployments.onMessage(finishEvent);
+    await flushPromises();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(wrapper.get('.state').text()).toBe('Finished');
+    deployments.onMessage(finishEvent);
+    await flushPromises();
+    expect(get).toHaveBeenCalledTimes(2);
+    if (navigateAway) {
+      await page.router.push('/deployments/2');
+      expect(get.mock.calls[1][1].signal.aborted).toBe(true);
+    }
+    inventory.resolve([{ id: 1, deployment_id: 1, name: 'verified-step', state: 'success',
+      message: '', started: started.toISOString(), finished: finished.toISOString() }]);
+    await flushPromises();
+    if (navigateAway) {
+      expect(steps.getStepsByDeployment(1)).toEqual([]);
+      expect(wrapper.text()).not.toContain('verified-step');
+    } else {
+      expect(wrapper.get('.state').text()).toBe('Succeeded');
+    }
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+it.each([1, 30, 180])('uses the configured token lifetime limit of %i days', async (maximum) => {
+  const page = await setup(ServiceDetail, '/services/1');
+  const store = useServices();
+  store.services[1] = { id: 1, name: 'fixture-service', data: {} };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ service_token_max_expire_days: maximum })),
+  );
+  const issue = vi.spyOn(store, 'fetchServiceToken').mockResolvedValue('synthetic-token');
+  const wrapper = page.mount();
+  try {
+    await flushPromises();
+    const days = wrapper.get<HTMLInputElement>('#token-days');
+    expect(days.attributes('max')).toBe(String(maximum));
+    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/frontend-config', expect.any(Object));
+    expect(days.element.value).toBe(String(Math.min(7, maximum)));
+    await days.setValue(maximum);
+    await wrapper.get('form').trigger('submit');
+    expect(issue).toHaveBeenCalledWith('fixture-service', '', maximum, expect.any(Function));
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+it('blocks invalid lifetimes locally and submits both integer boundaries', async () => {
+  const page = await setup(ServiceDetail, '/services/1');
+  const store = useServices();
+  store.services[1] = { id: 1, name: 'fixture-service', data: {} };
+  const issue = vi.spyOn(store, 'fetchServiceToken').mockResolvedValue('synthetic-token');
+  const wrapper = page.mount();
+  try {
+    await flushPromises();
+    const days = wrapper.get<HTMLInputElement>('#token-days');
+    for (const invalid of ['', '0', '1.5', '91']) {
+      await days.setValue(invalid);
+      // Exercise the handler even when the test dispatch bypasses browser validation.
+      await wrapper.get('form').trigger('submit');
+      expect(issue).not.toHaveBeenCalled();
+      expect(days.attributes('aria-invalid')).toBe('true');
+      expect(wrapper.get('#token-days-error').text()).toContain('1 to 90');
+    }
+    for (const valid of [1, 90]) {
+      await days.setValue(valid);
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+      expect(issue).toHaveBeenLastCalledWith('fixture-service', '', valid, expect.any(Function));
+      expect(wrapper.find('#token-days-error').exists()).toBe(false);
+    }
+    expect(issue).toHaveBeenCalledTimes(2);
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+it('waits for valid server policy before offering the token form and allows retry', async () => {
+  const page = await setup(ServiceDetail, '/services/1');
+  useServices().services[1] = { id: 1, name: 'fixture-service', data: {} };
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(JSON.stringify({ service_token_max_expire_days: '90' })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ service_token_max_expire_days: 1 })));
+  const wrapper = page.mount();
+  try {
+    expect(wrapper.get('[role="status"]').text()).toContain('Loading service token policy');
+    await flushPromises();
+    expect(wrapper.find('form').exists()).toBe(false);
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not load');
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.get<HTMLInputElement>('#token-days').element.value).toBe('1');
+  } finally {
+    wrapper.unmount();
+  }
 });

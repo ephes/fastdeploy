@@ -30,13 +30,13 @@ just dev            # Start all services
 ### Database Management
 - `just db-init` - Initialize PostgreSQL database
 - `just db-start` - Start PostgreSQL database
-- `just db-create` - Create development and test databases
+- `just db-create` - Create missing development and test databases and the deployment role. Restore the development schema in a single transaction without copying rows. Catalog, creation and restore errors stop the recipe. Existing test objects are preserved and a name conflict rolls back the restore.
 - `just createuser` - Create initial user (interactive or via environment variables)
 - `just syncservices` - Sync services from filesystem to database
 
 ### Development Server
-- `just dev` - Start all services (postgres, fastapi, frontend, docs)
-- `just dev-backend` - Start backend only (postgres + fastapi)
+- `just dev` - Start FastAPI, the frontend and docs, and start local PostgreSQL only if needed
+- `just dev-backend` - Start FastAPI and start local PostgreSQL only if needed
 - `just postgres` - Start PostgreSQL only
 - `just fastapi` - Start FastAPI server only
 - `just frontend` - Start Vue.js frontend only
@@ -66,7 +66,7 @@ just dev            # Start all services
 
 ### Utilities
 - `just status` - Show project and service status
-- `just check-ports` - Check if required ports are available
+- `just check-ports` - Check for TCP listeners on the FastAPI, Vite and MkDocs ports
 - `just cleanup` - Kill leftover processes
 - `just python-version` - Show current Python version
 - `just notebook` - Start Jupyter notebook

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ComputedRef } from 'vue';
 import { useDeployments } from '../stores/deployment';
-import { ServiceWithId, Deployment, DeploymentById } from '../typings';
+import { ServiceWithId, DeploymentById } from '../typings';
 import { formatRelative, formatDateTime } from '../format';
 import { useNow } from '../useNow';
 
@@ -16,17 +16,7 @@ const hasActive = computed(() => {
   for (const _id in activeDeployments.value) return true;
   return false;
 });
-/** The newest finished deployment of this service the page already knows about. */
-const lastFinished: ComputedRef<Deployment | null> = computed(() => {
-  let last: Deployment | null = null;
-  for (const id in deploymentStore.deployments) {
-    const deployment = deploymentStore.deployments[id];
-    if (deployment.serviceId === props.service.id && deployment.finished && (!last || deployment.id > last.id)) {
-      last = deployment;
-    }
-  }
-  return last;
-});
+const lastFinished = computed(() => deploymentStore.serviceProgress.lastFinished.get(props.service.id));
 
 function percent([finished, all]: [number, number]): number {
   return all > 0 ? Math.round((finished / all) * 100) : 0;

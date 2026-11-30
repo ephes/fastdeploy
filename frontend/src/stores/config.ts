@@ -1,5 +1,6 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
 import { Environment } from "../typings";
+import { getClientWithoutAuth } from "./httpClient";
 
 export const API_BASE_DEFAULT = "http://localhost:8000";
 export const WEBSOCKET_URL_DEFAULT = "ws://localhost:8000/deployments/ws";
@@ -36,6 +37,16 @@ export const useSettings = defineStore("settings", {
     },
   },
   actions: {
+    async fetchServiceTokenMaxDays(signal: AbortSignal): Promise<number> {
+      const api = this.api;
+      const client = getClientWithoutAuth(api, () => this.api === api);
+      const policy = await client.get<{ service_token_max_expire_days?: unknown }>("frontend-config", { signal });
+      const maxDays = policy?.service_token_max_expire_days;
+      if (typeof maxDays !== "number" || !Number.isInteger(maxDays) || maxDays < 1 || maxDays > 3650) {
+        throw new Error("Invalid service token policy");
+      }
+      return maxDays;
+    },
     /**
      * Support for hot module reloading.
      * @param meta

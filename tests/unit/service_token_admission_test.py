@@ -51,3 +51,15 @@ async def test_default_and_integer_service_token_days_issue_once(issuance, days)
     issuer.assert_awaited_once_with(
         service="synthetic-service", origin="test", user="synthetic-admin", days=1 if days is None else days, uow=uow
     )
+
+
+@pytest.mark.parametrize("maximum", [1, 30, 180])
+async def test_frontend_config_exposes_only_the_effective_service_token_limit(monkeypatch, maximum):
+    from deploy.entrypoints.fastapi_app import app
+
+    monkeypatch.setattr(users.settings, "service_token_max_expire_days", maximum)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/frontend-config")
+    assert response.status_code == 200
+    assert response.json() == {"service_token_max_expire_days": maximum}
+    assert response.headers["cache-control"] == "no-store"

@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Request, Response, WebSocket, WebSocketDis
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketState
 
@@ -133,6 +133,16 @@ app.mount("/static", StaticFiles(directory="frontend/dist"), name="static")
 @app.get("/")
 async def redirect_typer():
     return RedirectResponse("/static/index.html")
+
+
+class FrontendConfig(BaseModel):
+    service_token_max_expire_days: int = Field(ge=1, le=3650)
+
+
+@app.get("/frontend-config")
+async def frontend_config(response: Response) -> FrontendConfig:
+    response.headers["Cache-Control"] = "no-store"
+    return FrontendConfig(service_token_max_expire_days=settings.service_token_max_expire_days)
 
 
 class Message(BaseModel):

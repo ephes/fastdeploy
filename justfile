@@ -42,13 +42,24 @@ db-start:
 
 # Create development databases
 db-create:
-    @echo "Creating development databases..."
-    createdb deploy || echo "Database 'deploy' already exists"
-    createuser deploy || echo "User 'deploy' already exists"
-    createdb deploy_test || echo "Database 'deploy_test' already exists"
-    @echo "Copying schema to test database..."
-    pg_dump deploy | psql deploy_test
-    @echo "✓ Databases created"
+    #!/bin/sh
+    set -eu
+    echo "Creating development databases..."
+    catalog() {
+        psql -X --set=ON_ERROR_STOP=1 --no-align --tuples-only --dbname=postgres --command="$1"
+    }
+    deploy_exists=$(catalog "SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'deploy'")
+    [ -n "$deploy_exists" ] || createdb deploy
+    role_exists=$(catalog "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'deploy'")
+    [ -n "$role_exists" ] || createuser deploy
+    test_exists=$(catalog "SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'deploy_test'")
+    [ -n "$test_exists" ] || createdb deploy_test
+    echo "Copying schema to test database..."
+    schema=$(mktemp)
+    trap 'rm -f "$schema"' EXIT
+    pg_dump --schema-only deploy > "$schema"
+    psql -X --set=ON_ERROR_STOP=1 --single-transaction --dbname=deploy_test --file "$schema"
+    echo "✓ Databases created"
 
 # Create initial user (interactive or via environment variables)
 createuser:
@@ -63,35 +74,22 @@ syncservices:
 # === Development Server ===
 
 # Check if services are already running
-check-ports:
-    @echo "Checking for running services..."
-    @if lsof -i :8000 > /dev/null 2>&1; then \
-        echo "❌ Port 8000 already in use (FastAPI)"; \
-        echo "   PID: $(lsof -ti :8000)"; \
-        exit 1; \
+check-ports scope="all":
+    #!/bin/sh
+    set -eu
+    check_port() {
+        if pid=$(lsof -nP -a "-tiTCP:$1" -sTCP:LISTEN); then
+            echo "❌ Port $1 already in use ($2)"
+            echo "   PID: $pid"
+            exit 1
+        fi
+    }
+    echo "Checking for running services..."
+    check_port 8000 FastAPI
+    if [ {{ quote(scope) }} = all ]; then
+        check_port 5173 Vite
+        check_port 8001 MkDocs
     fi
-    @if lsof -i :5432 > /dev/null 2>&1; then \
-        echo "⚠️  Port 5432 already in use (PostgreSQL)"; \
-        echo "   This might be your system PostgreSQL - checking..."; \
-        if pgrep -f "postgres -D databases/postgres" > /dev/null; then \
-            echo "   ❌ Local dev PostgreSQL already running"; \
-            echo "   PID: $(pgrep -f 'postgres -D databases/postgres')"; \
-            exit 1; \
-        else \
-            echo "   ✓ System PostgreSQL detected, will use it"; \
-        fi; \
-    fi
-    @if lsof -i :5173 > /dev/null 2>&1; then \
-        echo "❌ Port 5173 already in use (Vite)"; \
-        echo "   PID: $(lsof -ti :5173)"; \
-        exit 1; \
-    fi
-    @if lsof -i :8001 > /dev/null 2>&1; then \
-        echo "❌ Port 8001 already in use (MkDocs)"; \
-        echo "   PID: $(lsof -ti :8001)"; \
-        exit 1; \
-    fi
-    @echo "✓ All ports available"
 
 # Kill any leftover processes from previous runs
 cleanup:
@@ -103,16 +101,25 @@ cleanup:
     @echo "✓ Cleanup complete"
 
 # Start development server (all services)
-dev: check-ports
-    @echo "Starting all development services..."
-    @echo "This will start: postgres, fastapi, frontend, and docs"
-    @echo "Press Ctrl+C to stop all services"
-    honcho start
+dev: (check-ports "all") (dev-start "all")
 
-# Start development server (backend only: postgres + fastapi)
-dev-backend: check-ports
-    @echo "Starting backend services (postgres + fastapi)..."
-    honcho start postgres uvicorn
+# Start development server (backend only)
+dev-backend: (check-ports "backend") (dev-start "backend")
+
+[private]
+dev-start scope:
+    #!/bin/sh
+    set -eu
+    port=$(honcho run -- python scripts/dev_postgres.py)
+    set -- uvicorn
+    if [ {{ quote(scope) }} = all ]; then
+        set -- "$@" mkdocs vue
+    fi
+    if [ -n "$port" ]; then
+        export FASTDEPLOY_DEV_POSTGRES_PORT="$port"
+        set -- postgres "$@"
+    fi
+    exec honcho start "$@"
 
 # Start individual services
 postgres:
