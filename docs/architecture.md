@@ -419,6 +419,9 @@ The Services view allows one sync action per login session at a time. The sync,
 force sync and retry sync controls are disabled while the action is pending,
 including the service list refresh after a verified receipt. Signing out or
 replacing the session releases the controls for the next session.
+The store reports a verified sync separately from its inventory read, which
+can succeed, fail, or be superseded by a newer refresh. If the read fails, the
+receipt stays visible and `Retry services` repeats only the inventory GET.
 
 A service deletion stays pending in the service store until its request settles.
 Remounting the list keeps the delete button disabled for that service. A WebSocket

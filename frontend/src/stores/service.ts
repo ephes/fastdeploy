@@ -7,6 +7,9 @@ import { Service, ServiceById, ServiceWithId, Message } from "../typings";
 
 export type { SyncRefusal } from "../restAdmission";
 
+type ServiceRefreshOutcome = "refreshed" | "failed" | "superseded";
+type ServiceSyncOutcome = { synced: false } | { synced: true; refresh: ServiceRefreshOutcome };
+
 /**
  * This store is used to store information about services. And
  * to add new services. And to retrieve service tokens which can
@@ -103,10 +106,10 @@ export const useServices = defineStore("services", {
      *
      * The backend can require confirmation of the current deletion candidates.
      * @param confirmation - Confirmation from the refusal shown to the user
-     * @returns synced {boolean} - Whether the sync succeeded
+     * @returns Whether sync was verified for this session, and the outcome of its inventory read
      */
-    async syncServices(confirmation?: string): Promise<boolean> {
-      if (this.syncPending) return false;
+    async syncServices(confirmation?: string): Promise<ServiceSyncOutcome> {
+      if (this.syncPending) return { synced: false };
       const isCurrentSession = rememberSession();
       this.pendingSync = isCurrentSession;
       const ownsSync = () => this.pendingSync === isCurrentSession;
@@ -123,7 +126,7 @@ export const useServices = defineStore("services", {
             confirmation === undefined ? {} : { query: { force: "true", confirmation } }
           );
         } catch (err: any) {
-          if (!isCurrent()) return false;
+          if (!isCurrent()) return { synced: false };
           const detail = err?.body?.detail;
           if (err?.response?.status === 409) {
             this.syncRefusal = syncRefusal(detail);
@@ -132,18 +135,18 @@ export const useServices = defineStore("services", {
             const reason = typeof detail === "string" ? detail : err?.message;
             this.syncErrorMessage = `Services sync failed${reason ? ": " + reason : ""}`;
           }
-          return false;
+          return { synced: false };
         }
 
-        if (!isCurrent()) return false;
+        if (!isCurrent()) return { synced: false };
         try {
           this.syncReceipt = syncReceipt(response);
         } catch {
           this.syncErrorMessage = "Could not verify the services sync receipt. Refresh services before retrying.";
-          return false;
+          return { synced: false };
         }
-        await this.fetchServices(isCurrent);
-        return isCurrent();
+        const refresh = await this.fetchServices(isCurrent);
+        return isCurrent() ? { synced: true, refresh } : { synced: false };
       } finally {
         if (ownsSync()) this.pendingSync = null;
       }
@@ -182,7 +185,7 @@ export const useServices = defineStore("services", {
      * Fetch all services from the backend. Used to display the list
      * of services.
      */
-    async fetchServices(ownsRefresh: () => boolean = () => true) {
+    async fetchServices(ownsRefresh: () => boolean = () => true): Promise<ServiceRefreshOutcome> {
       const isCurrentSession = rememberSession();
       const generation = ++this.fetchGeneration;
       const ownsInventory = () => isCurrentSession() && generation === this.fetchGeneration;
@@ -193,10 +196,10 @@ export const useServices = defineStore("services", {
       this.servicesError = "";
       try {
         const services = await this.client.get<unknown>("services/");
-        if (!ownsInventory()) return;
+        if (!ownsInventory()) return "superseded";
         if (!ownsRefresh()) {
           this.servicesError = retryError;
-          return;
+          return "failed";
         }
         const snapshot: ServiceById = {};
         for (const service of Object.values(serviceSnapshot(services))) {
@@ -209,8 +212,11 @@ export const useServices = defineStore("services", {
         for (const id of Object.keys(this.deleteErrors)) {
           if (!snapshot[Number(id)]) delete this.deleteErrors[Number(id)];
         }
+        return "refreshed";
       } catch {
-        if (ownsInventory()) this.servicesError = retryError;
+        if (!ownsInventory()) return "superseded";
+        this.servicesError = retryError;
+        return "failed";
       } finally {
         this.pendingFetches = this.pendingFetches.filter(pending => pending !== changed);
         if (ownsInventory()) this.servicesLoading = false;

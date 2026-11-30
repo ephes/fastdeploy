@@ -118,7 +118,7 @@ it('does not offer force confirmation for a sync refusal with an oversized body'
   const store = useServices();
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('x'.repeat(MAX_RESPONSE_BYTES + 1), { status: 409 })));
 
-  await expect(store.syncServices()).resolves.toBe(false);
+  await expect(store.syncServices()).resolves.toEqual({ synced: false });
 
   expect(store.syncRefusal).toBeNull();
   expect(store.syncReceipt).toBeNull();
