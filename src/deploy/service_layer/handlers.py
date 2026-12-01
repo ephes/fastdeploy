@@ -74,7 +74,7 @@ async def sync_services(
             if not await uow.services.lock_for_deployment(service.id):
                 skipped.append(model.SkippedService(name=service.name, reason="service already removed"))
                 continue
-            active_id = await first_active_deployment_id(service.id, uow, now)
+            active_id = await first_active_deployment_id(service.id, uow, datetime.now(timezone.utc))
             if active_id is not None:
                 logger.warning("Not deleting service %s: deployment %s is still running", service.name, active_id)
                 skipped.append(

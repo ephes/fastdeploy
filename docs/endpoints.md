@@ -127,7 +127,8 @@ deployments and steps. Two guards protect against wiping the history by accident
   {"detail": {"message": "...", "would_delete": ["service1"], "total": 1, "confirmation": "<opaque value>"}}
   ```
 - A service with a running deployment is never deleted, not even with `force=true`. It is reported
-  in `skipped` and removed by a later sync once the deployment has finished.
+  in `skipped`. Sync checks activity after acquiring each candidate's service lock, so a deployment
+  that becomes stale while sync waits no longer blocks removal.
 
 If another request removes a candidate after enumeration and before sync locks
 its row, sync reports it in `skipped` with reason `service already removed`.

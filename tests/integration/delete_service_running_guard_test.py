@@ -15,11 +15,12 @@ from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
+from deploy import views
 from deploy.adapters import repository
 from deploy.bootstrap import bootstrap
 from deploy.config import settings
 from deploy.domain import commands, events, model
-from deploy.service_layer import unit_of_work
+from deploy.service_layer import handlers, unit_of_work
 
 pytestmark = pytest.mark.asyncio
 
@@ -78,6 +79,53 @@ async def test_delete_service_with_stale_deployment_is_allowed(bus, uow, service
 
     async with uow:
         assert await uow.deployments.get_by_service(service_in_db.id) == []
+
+
+async def test_sync_classifies_deployment_after_waiting_for_row_lock(independent_bus, monkeypatch):
+    blocker, syncer = await independent_bus(), await independent_bus()
+    service = model.Service(name="expiring-deployment")
+    async with blocker.uow as uow:
+        await uow.services.add(service)
+        await uow.commit()
+    deployment = await add_deployment(blocker.uow, service)
+    expiry = deployment.started + views.STALE_DEPLOYMENT_AGE
+    sync_time = now = expiry - timedelta(seconds=1)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(handlers, "datetime", Clock)
+    waiting = asyncio.Event()
+    original_lock = repository.SqlAlchemyServiceRepository.lock_for_deployment
+
+    async def lock_candidate(self, service_id):
+        waiting.set()
+        return await original_lock(self, service_id)
+
+    original_revoke = repository.SqlAlchemyServiceTokenRepository.revoke_for_service
+    revocations = []
+
+    async def record_revoke(self, name, revoked_at):
+        revocations.append((name, revoked_at))
+        await original_revoke(self, name, revoked_at)
+
+    async with blocker.uow as uow:
+        assert await original_lock(uow.services, service.id)
+        monkeypatch.setattr(repository.SqlAlchemyServiceRepository, "lock_for_deployment", lock_candidate)
+        monkeypatch.setattr(repository.SqlAlchemyServiceTokenRepository, "revoke_for_service", record_revoke)
+        task = asyncio.create_task(syncer.handle(commands.SyncServices(force=True)))
+        try:
+            await asyncio.wait_for(waiting.wait(), 5)
+            now = expiry
+        finally:
+            await uow.rollback()
+            result = await asyncio.wait_for(task, 5)
+
+    assert result.deleted == [service.name]
+    assert result.skipped == []
+    assert revocations == [(service.name, sync_time)]
 
 
 @pytest.mark.db("in_memory")
