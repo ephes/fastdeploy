@@ -139,6 +139,9 @@ additions and edits before applying any of them. If copying a configuration
 fails, existing services are left untouched. Database writes and sync events use
 the copies. Edits keep the existing service ID.
 
+Sync processes additions and edits in ascending service name order. The
+`updated` list follows that order on every attempt with the same changes.
+
 All additions, edits and deletions in a sync commit together. A database failure
 rolls back service changes and history cascades, and publishes no success events;
 a later request can retry the entire sync.

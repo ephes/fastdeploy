@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -233,6 +233,40 @@ async def post_sync(app, access_token, params=None):
             params=params,
             headers={"authorization": f"Bearer {access_token}"},
         )
+
+
+@pytest.mark.db("in_memory")
+async def test_sync_order_is_stable_across_source_enumerations(
+    app, uow, valid_access_token_in_db, services_filesystem, monkeypatch
+):
+    names = ["alpha", "middle", "zulu"]
+    services = [model.Service(name=name) for name in names]
+    async with uow:
+        for service in services:
+            await uow.services.add(service)
+            directory = services_filesystem.root / service.name
+            directory.mkdir()
+            (directory / "config.json").write_text('{"revision": 1}', encoding="utf-8")
+        await uow.commit()
+
+    inventories = iter([["zulu", "alpha", "middle"], ["middle", "zulu", "alpha"]])
+    monkeypatch.setattr(services_filesystem, "list", lambda: next(inventories))
+    add = AsyncMock(wraps=uow.services.add)
+    monkeypatch.setattr(uow.services, "add", add)
+
+    receipts = []
+    update_orders = []
+    for _ in range(2):
+        for service in services:
+            service.data = {}
+        add.reset_mock()
+        response = await post_sync(app, valid_access_token_in_db)
+        assert response.status_code == 200
+        receipts.append(response.json())
+        update_orders.append([call.args[0].name for call in add.await_args_list])
+
+    assert update_orders == [names, names]
+    assert receipts == [{"detail": "Services synced", "updated": names, "deleted": [], "skipped": []}] * 2
 
 
 @pytest.mark.db("in_memory")
