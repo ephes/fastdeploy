@@ -11,15 +11,17 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, call, patch
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
+from deploy import views
 from deploy.adapters import repository
 from deploy.bootstrap import bootstrap
 from deploy.config import settings
-from deploy.domain import commands, events, model
-from deploy.service_layer import unit_of_work
+from deploy.domain import commands, model
+from deploy.service_layer import handlers, unit_of_work
 
 pytestmark = pytest.mark.asyncio
 
@@ -80,6 +82,53 @@ async def test_delete_service_with_stale_deployment_is_allowed(bus, uow, service
         assert await uow.deployments.get_by_service(service_in_db.id) == []
 
 
+async def test_sync_classifies_deployment_after_waiting_for_row_lock(independent_bus, monkeypatch):
+    blocker, syncer = await independent_bus(), await independent_bus()
+    service = model.Service(name="expiring-deployment")
+    async with blocker.uow as uow:
+        await uow.services.add(service)
+        await uow.commit()
+    deployment = await add_deployment(blocker.uow, service)
+    expiry = deployment.started + views.STALE_DEPLOYMENT_AGE
+    sync_time = now = expiry - timedelta(seconds=1)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(handlers, "datetime", Clock)
+    waiting = asyncio.Event()
+    original_lock = repository.SqlAlchemyServiceRepository.lock_for_deployment
+
+    async def lock_candidate(self, service_id):
+        waiting.set()
+        return await original_lock(self, service_id)
+
+    original_revoke = repository.SqlAlchemyServiceTokenRepository.revoke_for_service
+    revocations = []
+
+    async def record_revoke(self, name, revoked_at):
+        revocations.append((name, revoked_at))
+        await original_revoke(self, name, revoked_at)
+
+    async with blocker.uow as uow:
+        assert await original_lock(uow.services, service.id)
+        monkeypatch.setattr(repository.SqlAlchemyServiceRepository, "lock_for_deployment", lock_candidate)
+        monkeypatch.setattr(repository.SqlAlchemyServiceTokenRepository, "revoke_for_service", record_revoke)
+        task = asyncio.create_task(syncer.handle(commands.SyncServices(force=True)))
+        try:
+            await asyncio.wait_for(waiting.wait(), 5)
+            now = expiry
+        finally:
+            await uow.rollback()
+            result = await asyncio.wait_for(task, 5)
+
+    assert result.deleted == [service.name]
+    assert result.skipped == []
+    assert revocations == [(service.name, sync_time)]
+
+
 @pytest.mark.db("in_memory")
 async def test_delete_service_guard_with_in_memory_repositories(bus, uow, service_in_db):
     deployment = await add_deployment(uow, service_in_db)
@@ -133,45 +182,53 @@ async def make_bus(publisher, services_filesystem):
     )
 
 
-async def test_sync_skips_a_service_deleted_by_another_request(database, publisher, services_filesystem, monkeypatch):
-    sync_bus = await make_bus(publisher, services_filesystem)
-    delete_bus = await make_bus(publisher, services_filesystem)
-    try:
-        service = model.Service(name="sync-delete-race", data={})
-        async with sync_bus.uow as uow:
-            await uow.services.add(service)
-            await uow.commit()
-        service_id = service.id
-        assert service_id is not None
+async def test_manual_delete_waits_for_sync_to_commit_inventory_updates(independent_bus, monkeypatch):
+    syncer, deleter = await independent_bus(), await independent_bus()
+    target = model.Service(name="delete-after-sync", data={"generation": "old"})
+    added_name = "new-after-sync"
+    async with syncer.uow as uow:
+        await uow.services.add(target)
+        await uow.commit()
+    async with deleter.uow as uow:
+        delete_pid = await uow.session.scalar(text("SELECT pg_backend_pid()"))
 
-        original_list = repository.SqlAlchemyServiceRepository.list
-        original_revoke = repository.SqlAlchemyServiceTokenRepository.revoke_for_service
-        revocations = []
+    async def source_snapshot(fs):
+        return [model.Service(name=name, data={"generation": "new"}) for name in (target.name, added_name)]
 
-        async def list_before_delete(repository):
-            candidates = await original_list(repository)
-            # Pause the sync after enumeration until the other transaction commits.
-            await asyncio.wait_for(delete_bus.handle(commands.DeleteService(service_id=service_id)), timeout=10)
-            return candidates
+    monkeypatch.setattr(views, "get_services_from_filesystem", source_snapshot)
+    original_list = repository.SqlAlchemyServiceRepository.list
+    deletion = None
+    delete_waited_for_sync = False
 
-        async def record_revoke(repository, name, revoked_at):
-            revocations.append(name)
-            await original_revoke(repository, name, revoked_at)
+    async def list_before_delete(self):
+        nonlocal deletion, delete_waited_for_sync
+        rows = await original_list(self)
+        deletion = asyncio.create_task(deleter.handle(commands.DeleteService(service_id=target.id)))
+        # Without the inventory lock, deletion commits against this snapshot.
+        # With the lock, resume sync as soon as PostgreSQL confirms the wait.
+        blocked_by_sync = text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))")
+        async with asyncio.timeout(5):
+            while not deletion.done():
+                if await self.session.scalar(blocked_by_sync, {"pid": delete_pid}):
+                    delete_waited_for_sync = True
+                    break
+                await asyncio.sleep(0.01)
+        return rows
 
-        monkeypatch.setattr(repository.SqlAlchemyServiceRepository, "list", list_before_delete)
-        monkeypatch.setattr(repository.SqlAlchemyServiceTokenRepository, "revoke_for_service", record_revoke)
+    with monkeypatch.context() as patch:
+        patch.setattr(repository.SqlAlchemyServiceRepository, "list", list_before_delete)
+        try:
+            result = await syncer.handle(commands.SyncServices())
+        finally:
+            if deletion is not None:
+                await asyncio.wait_for(deletion, 5)
 
-        result = await sync_bus.handle(commands.SyncServices(force=True))
-
-        assert result.deleted == []
-        assert result.skipped == [model.SkippedService(name=service.name, reason="service already removed")]
-        assert revocations == [service.name]
-        assert [
-            (event.id, event.name) for _, event in publisher.events if isinstance(event, events.ServiceDeleted)
-        ] == [(service_id, service.name)]
-    finally:
-        for bus in (delete_bus, sync_bus):
-            await bus.uow.close()
+    assert delete_waited_for_sync
+    assert result.updated == [target.name, added_name]
+    assert result.deleted == result.skipped == []
+    async with syncer.uow as uow:
+        [remaining] = await uow.services.list()
+    assert (remaining.name, remaining.data) == (added_name, {"generation": "new"})
 
 
 async def test_deployment_lock_flushes_pending_service_edits_first(database, publisher, services_filesystem):

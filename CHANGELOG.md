@@ -18,6 +18,8 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Serialize manual service deletion with inventory sync to keep concurrent deletion from rolling back sync updates.
+- Check deployment activity after locking each service considered for removal during sync.
 - Apply service sync updates and list them in the receipt in stable service name order.
 - Plan all service sync updates before mutating existing services, so a later copy failure leaves them untouched.
 - Preserve the accepted configuration in synced services and their update events when source data changes in memory.

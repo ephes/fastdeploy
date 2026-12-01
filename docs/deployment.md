@@ -527,6 +527,11 @@ This workflow allows rapid development while maintaining production deployment c
 Service sync holds a database transaction advisory lock before reading either
 filesystem definitions or database services, through commit/rollback. Concurrent
 syncs wait and then read current inputs; no stale source snapshot is retried.
+
+Manual service deletion takes the same advisory lock before taking the
+per-service row lock. This lets a sync commit or roll back its inventory
+changes before a waiting manual deletion proceeds.
+
 Source-only directory discovery, pinned reads, parsing and generation validation
 run through Starlette's public thread helper and its shared bounded AnyIO worker
 capacity. Both service-name discovery and complete config preparation leave the

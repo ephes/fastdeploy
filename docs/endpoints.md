@@ -127,12 +127,14 @@ deployments and steps. Two guards protect against wiping the history by accident
   {"detail": {"message": "...", "would_delete": ["service1"], "total": 1, "confirmation": "<opaque value>"}}
   ```
 - A service with a running deployment is never deleted, not even with `force=true`. It is reported
-  in `skipped` and removed by a later sync once the deployment has finished.
+  in `skipped`. Sync checks activity after acquiring each candidate's service lock, so a deployment
+  that becomes stale while sync waits no longer blocks removal.
 
-If another request removes a candidate after enumeration and before sync locks
-its row, sync reports it in `skipped` with reason `service already removed`.
-Only the request that removes the row revokes its tokens and publishes the
-deletion event.
+Manual service deletion and sync share an inventory lock, so each waits for any
+in-progress operation to commit or roll back. If a candidate disappears before
+sync can lock its row, sync reports it in `skipped` with reason
+`service already removed`. The operation that deletes the row also revokes the
+service's tokens and publishes the deletion event.
 
 Sync copies all source configurations, including nested values, and plans the
 additions and edits before applying any of them. If copying a configuration
@@ -196,6 +198,7 @@ record:
 ```
 "Running" follows the same rule as the single-flight check of `POST /deployments/` and the services
 sync: orphaned deployments and deployments older than the deployment token lifetime do not block.
+Manual deletion takes the inventory lock shared with service sync before locking the service.
 The check takes the same service lock as a deployment start, so a delete that races with a start
 waits for it and is then refused. Retry after the deployment has finished.
 

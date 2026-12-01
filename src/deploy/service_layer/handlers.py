@@ -28,8 +28,10 @@ async def delete_service(command: commands.DeleteService, uow: AbstractUnitOfWor
     Raises ``ServiceHasActiveDeployment`` (and changes nothing) while a
     deployment of the service is still active, like a services sync.
     """
-    now = datetime.now(timezone.utc)
     async with uow:
+        # Match sync's order: take the inventory lock before any service row lock.
+        await uow.services.lock_for_sync()
+        now = datetime.now(timezone.utc)
         # Serialize with deployment starts: a start that already holds the
         # lock has committed its deployment once we get the lock.
         await uow.services.lock_for_deployment(command.service_id)
@@ -74,7 +76,7 @@ async def sync_services(
             if not await uow.services.lock_for_deployment(service.id):
                 skipped.append(model.SkippedService(name=service.name, reason="service already removed"))
                 continue
-            active_id = await first_active_deployment_id(service.id, uow, now)
+            active_id = await first_active_deployment_id(service.id, uow, datetime.now(timezone.utc))
             if active_id is not None:
                 logger.warning("Not deleting service %s: deployment %s is still running", service.name, active_id)
                 skipped.append(
