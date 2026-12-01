@@ -43,7 +43,7 @@ class AbstractServiceRepository(abc.ABC):
 
     @abc.abstractmethod
     async def lock_for_sync(self) -> None:
-        """Serialize the complete service sync until commit or rollback."""
+        """Serialize service sync and manual service deletion until commit or rollback."""
         raise NotImplementedError
 
     @abc.abstractmethod
