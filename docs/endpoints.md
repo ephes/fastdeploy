@@ -134,9 +134,10 @@ its row, sync reports it in `skipped` with reason `service already removed`.
 Only the request that removes the row revokes its tokens and publishes the
 deletion event.
 
-Sync copies the source configuration, including nested values, before applying
-each addition or edit. Database writes and sync events use that copy. Edits keep
-the existing service ID.
+Sync copies all source configurations, including nested values, and plans the
+additions and edits before applying any of them. If copying a configuration
+fails, existing services are left untouched. Database writes and sync events use
+the copies. Edits keep the existing service ID.
 
 All additions, edits and deletions in a sync commit together. A database failure
 rolls back service changes and history cascades, and publishes no success events;

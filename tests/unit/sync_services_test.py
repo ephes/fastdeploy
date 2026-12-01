@@ -51,6 +51,29 @@ def test_sync_services_snapshots_nested_source_data(existing_id: int | None) -> 
     assert synced.events == [events.ServiceUpdated(id=synced.id, name="example", data=accepted)]
 
 
+def test_sync_services_leaves_targets_untouched_when_a_later_copy_fails():
+    class Uncopyable:
+        def __deepcopy__(self, memo):
+            raise ValueError("configuration copy failed")
+
+    original = {"steps": [{"name": "original"}]}
+    first = model.Service(id=1, name="first", data=original)
+    second = model.Service(id=2, name="second")
+    sources = [
+        model.Service(name="first", data={"steps": [{"name": "replacement"}]}),
+        model.Service(name="second", data={"invalid": Uncopyable()}),
+    ]
+
+    with pytest.raises(ValueError, match="configuration copy failed"):
+        model.sync_services(sources, [first, second])
+
+    assert first.data is original
+    assert second.data == {}
+    first.raise_recorded_events()
+    second.raise_recorded_events()
+    assert first.events == second.events == []
+
+
 def test_sync_services_delete():
     services_from_db = [
         model.Service(name="bar", data={"description": "bar baz foo", "steps": []}),
