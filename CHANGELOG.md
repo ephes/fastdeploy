@@ -18,6 +18,8 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Apply service sync updates and list them in the receipt in stable service name order.
+- Plan all service sync updates before mutating existing services, so a later copy failure leaves them untouched.
 - Preserve the accepted configuration in synced services and their update events when source data changes in memory.
 - Reject duplicate source service names before applying any service sync changes, including forced syncs.
 - Preserve startup, request and lifespan failures when logging a database cleanup error also fails.

@@ -358,7 +358,7 @@ class Filesystem(AbstractFilesystem):
         observed = {}
         try:
             _remember(observed, self.root, self.root.lstat())
-            names = self.list()
+            names = sorted(self.list())
             # Capture every selected service/config before reading the first one.
             for name in names:
                 directory = self.root / name

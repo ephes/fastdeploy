@@ -594,7 +594,7 @@ def sync_services(
     force: bool = False,
     confirmation: str | None = None,
 ) -> tuple[list[Service], list[Service]]:
-    """Validate the source and check deletions before applying updates."""
+    """Validate deletions and plan all updates before changing any target."""
     source_snapshot = tuple(source_services)
     source_names: set[str] = set()
     for service in source_snapshot:
@@ -603,19 +603,22 @@ def sync_services(
         source_names.add(service.name)
     deleted_services = [service for service in target_services if service.name not in source_names]
     check_sync_deletions(source_snapshot, target_services, deleted_services, force, confirmation)
-    updated_services = []
+    updates: list[tuple[Service, dict]] = []
     target_name_lookup = {service.name: service for service in target_services}
     for service in source_snapshot:
         data = deepcopy(service.data)
         target_service = target_name_lookup.get(service.name)
         if target_service is None:
-            target_service = Service(id=service.id, name=service.name, data=data)
+            target_service = Service(id=service.id, name=service.name)
         elif target_service.data == data:
             continue
-        else:
-            target_service.data = data
-        updated_services.append(target_service)
+        updates.append((target_service, data))
+
+    updated_services = []
+    for target_service, data in updates:
+        target_service.data = data
         target_service.update()
+        updated_services.append(target_service)
 
     return updated_services, deleted_services
 
