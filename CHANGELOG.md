@@ -10,6 +10,15 @@ Unreleased
   Requests without either parameter continue to return the full JSON array.
 
 ### Changed
+- Remove the unused Ansible self-deployment: everything under `ansible/` except
+  the runner callback `ansible/callback_plugins/json_cb.py`, the
+  `deploy-staging`/`deploy-production`/`deploy-macmini` recipes, the
+  `commands.py deploy-staging`/`deploy-production` commands,
+  `deploy-systemd-hardening.md`, the self-deploy example service
+  `services_development/fastdeploy/` and the playbook test
+  `tests/unit/macmini_playbook_test.py`; `docs/systemd-hardening.md` points at
+  ops-deploy for the live unit. FastDeploy is deployed by ops-control
+  (`just deploy-one fastdeploy`); `docs/deployment.md` says so.
 - Redesign the web interface with its own plain CSS (no UI framework, no new dependency): a
   left-aligned layout that follows the system light or dark setting and folds its tables into
   stacked rows on phones, a primary deploy button per service with delete set apart as a quiet

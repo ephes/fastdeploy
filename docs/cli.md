@@ -61,8 +61,7 @@ just dev            # Start all services
 - `just docs-clean` - Clean documentation build
 
 ### Deployment
-- `just deploy-staging` - Deploy to staging environment
-- `just deploy-production` - Deploy to production (with confirmation)
+- FastDeploy is deployed from ops-control: `just deploy-one fastdeploy` there.
 
 ### Utilities
 - `just status` - Show project and service status

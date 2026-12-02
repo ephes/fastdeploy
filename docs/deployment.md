@@ -4,101 +4,19 @@ This document explains how FastDeploy itself is deployed and how services are re
 
 ## FastDeploy Self-Deployment
 
-FastDeploy is deployed using the ops-control infrastructure automation system with the `fastdeploy_deploy` role from ops-library.
+FastDeploy is deployed by ops-control with pyinfra: `just deploy-one fastdeploy`
+there (service `fastdeploy` in ops-control's `services-metadata.yml`, deploy
+code in ops-deploy). ops-control's documentation covers the deploy, its
+settings and the backup.
 
-### Deployment Methods
+The Ansible self-deployment that used to live under `ansible/` (playbooks,
+templates, inventory, the `deploy-staging`/`deploy-production`/`deploy-macmini`
+recipes and the `commands.py deploy-*` commands) was removed on 2026-12-02; it
+had not been used since the pyinfra switch of 2026-10-14. Only the runner
+callback `ansible/callback_plugins/json_cb.py` remains (see
+[Retained Ansible JSON callback](#retained-ansible-json-callback)).
 
-FastDeploy supports two deployment methods:
-
-#### Development Deployment (rsync)
-Uses local working directory for rapid development:
-
-```bash
-# Deploy from local development directory
-just deploy-one fastdeploy
-```
-
-This method:
-- Syncs code from `/Users/jochen/projects/fastdeploy` via rsync
-- Ideal for testing changes before committing
-- Preserves file permissions and symlinks
-- Allows rapid iteration without git commits
-
-#### Production Deployment (git)
-Uses git repository for production deployment:
-
-```bash
-# Register FastDeploy for self-deployment
-just register-one fastdeploy-self
-
-# Then deploy via FastDeploy web UI
-```
-
-This method:
-- Clones from GitHub repository
-- Ensures reproducible deployments
-- Supports tagged releases
-- Used for production environments
-
-#### Mac mini Playbook
-
-On the Mac mini, changes from source synchronization or rendering `.env` queue
-a FastDeploy service restart even when the systemd unit is unchanged. Ansible
-runs the restart handler once after the play succeeds, including the frontend
-build and service synchronization. With all three inputs unchanged, the play
-does not restart the service.
-
-Source synchronization excludes checkout-local `.vault_password` files. When
-`vault_password` is defined, a dedicated template writes
-`ansible/.vault_password` on the target with mode `0600`.
-
-### Deployment Process
-
-The `fastdeploy_deploy` role handles:
-
-1. **Database Setup**
-   - PostgreSQL database creation
-   - Database migrations
-   - Initial user creation
-
-2. **Python Environment**
-   - Virtual environment creation with uv
-   - Dependency installation from `uv.lock`
-
-3. **Frontend Build**
-   - Node.js/npm dependency installation
-   - Production build with Vite
-   - Static file serving configuration
-
-4. **Service Configuration**
-   - Systemd service setup
-   - Environment file creation
-   - Log rotation configuration
-
-5. **Initialization**
-   - Admin user creation
-   - Service synchronization from filesystem
-
-### Configuration
-
-Key configuration variables:
-
-```yaml
-# Database
-fastdeploy_postgres_host: localhost
-fastdeploy_postgres_database: fastdeploy
-fastdeploy_postgres_user: fastdeploy
-
-# FastDeploy settings
-fastdeploy_site_path: /home/fastdeploy/site
-fastdeploy_user: fastdeploy
-fastdeploy_service_name: fastdeploy
-
-# Deployment method
-fastdeploy_deploy_method: rsync  # or git
-fastdeploy_source_path: /Users/jochen/projects/fastdeploy  # for rsync
-fastdeploy_git_repo: https://github.com/ephes/fastdeploy.git  # for git
-```
+### Runtime settings
 
 FastDeploy also supports `DEPLOYMENT_ORPHAN_RECONCILE_DELAY_SECONDS` (default: `300`) in its `.env`. A deployment is only treated as orphaned once neither its start nor any step activity happened within this delay. This prevents brand-new deployments from being auto-finished before their steps are created, and deployments whose deploy task is still retrying to finish them from being finished early.
 

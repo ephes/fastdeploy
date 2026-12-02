@@ -1,5 +1,11 @@
 # Systemd Security Hardening Guide for FastDeploy
 
+> **2026-12-02:** the service files this page names (`ansible/deploy.service`,
+> `ansible/deploy-hardened.service` and the templates under `ansible/templates/`)
+> were removed with the Ansible self-deployment. The live unit is written by
+> ops-deploy's `fastdeploy` service (`just deploy-one fastdeploy` in ops-control).
+> The hardening levels and their trade-offs below are kept as background.
+
 ## Overview
 
 This document describes the systemd security hardening implementation for FastDeploy services. We provide three levels of hardening to balance security with compatibility.
@@ -17,10 +23,10 @@ Maximum security for high-risk environments. May require additional configuratio
 
 ## Implementation Status
 
-- ✅ Basic hardening implemented in `ansible/deploy.service`
-- ✅ Template with hardening in `ansible/templates/deploy.macmini.service.j2`
-- ✅ Maximum hardening available in `ansible/deploy-hardened.service`
-- ✅ Ansible template for customization in `ansible/templates/fastdeploy-hardened.service.j2`
+- The live unit is written by ops-deploy's `fastdeploy` service (`just deploy-one
+  fastdeploy` in ops-control); change its hardening there. The Ansible unit files
+  that implemented the levels (`ansible/deploy.service`, `ansible/deploy-hardened.service`,
+  `ansible/templates/*.service.j2`) were removed on 2026-12-02.
 - ✅ **Production Issue Resolved**: Deployment subprocess architecture incompatible with `NoNewPrivileges=true`
 
 ## Critical Compatibility Issues Discovered
@@ -169,16 +175,10 @@ LockPersonality=yes     # Lock execution domain
 
 ## Deployment Instructions
 
-### 1. Test Basic Hardening First
-```bash
-# Copy basic hardened service
-sudo cp ansible/deploy.service /etc/systemd/system/fastdeploy.service
-sudo systemctl daemon-reload
-sudo systemctl restart fastdeploy
-sudo systemctl status fastdeploy
-```
+Change the unit's hardening in ops-deploy's `fastdeploy` service and deploy it
+from ops-control (`just pyinfra-check fastdeploy`, then `just deploy-one
+fastdeploy`). Never copy a unit file onto the host by hand. After a deploy:
 
-### 2. Verify Functionality
 ```bash
 # Check service logs
 journalctl -u fastdeploy -f
@@ -188,14 +188,6 @@ curl http://localhost:9999/health
 
 # Check for permission errors
 journalctl -u fastdeploy | grep -i "permission\|denied"
-```
-
-### 3. Upgrade to Stricter Hardening
-```bash
-# If basic works, try maximum hardening
-sudo cp ansible/deploy-hardened.service /etc/systemd/system/fastdeploy.service
-sudo systemctl daemon-reload
-sudo systemctl restart fastdeploy
 ```
 
 ## Troubleshooting

@@ -220,22 +220,7 @@ jupyterlab:
 
 # === Deployment ===
 
-# Deploy to staging environment
-deploy-staging:
-    @echo "Deploying to staging..."
-    cd ansible && ansible-playbook deploy.yml --limit staging
-
-# Deploy to production environment
-deploy-production:
-    @echo "⚠️  WARNING: Deploying to PRODUCTION!"
-    @echo "Press Enter to continue or Ctrl+C to cancel..."
-    @read _
-    cd ansible && ansible-playbook deploy.yml --limit production
-
-# Deploy to macmini environment
-deploy-macmini:
-    @echo "Deploying fastDeploy to macmini..."
-    cd ansible && ansible-playbook -i inventory/hosts-macmini.yml deploy-macmini.yml --vault-password-file=.vault_password
+# FastDeploy is deployed from ops-control: `just deploy-one fastdeploy` there.
 
 # === Utilities ===
 

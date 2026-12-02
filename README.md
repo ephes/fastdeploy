@@ -350,7 +350,7 @@ fastdeploy/
 │   └── e2e/           # End-to-end API tests
 ├── services/          # Service definitions and Ansible playbooks
 ├── docs/              # MkDocs documentation
-└── ansible/           # Deployment playbooks
+└── ansible/           # json_cb.py runner callback (deploys: ops-control)
 ```
 
 ## Testing
