@@ -2,6 +2,16 @@ Unreleased
 ==========
 
 ### Breaking
+- CORS is off by default: `ORIGINS` now defaults to an empty list instead of
+  `http://localhost`, `http://localhost:5173` and the old staging origin. The web interface
+  served by FastDeploy itself is same-origin and unaffected. Local development with the Vite
+  server needs `ORIGINS='["http://localhost:5173"]'` in `.env`; a separately hosted frontend
+  needs its origin configured before the upgrade. Entries must be exact
+  `http(s)://host[:port]` origins; wildcards, paths and trailing slashes stop startup.
+- User (interactive) access tokens without an `exp` claim, or with an expiry outside the
+  representable range, are now refused on the REST API as on the websocket. Tokens from
+  `POST /token` always carry one; clients holding an old unlimited user token must log in
+  again. Service token checks are unchanged (their recorded expiry bounds them).
 - `GET /steps/` now returns at most 25 steps per request (newest first) instead of the whole
   deployment. API consumers must page with descending `before_id` until a short or empty page.
 
@@ -10,6 +20,11 @@ Unreleased
   Requests without either parameter continue to return the full JSON array.
 
 ### Changed
+- The rule for choosing the last successful deployment as the plan for the next one is a
+  domain predicate (`Deployment.succeeded_with`, `Deployment.plan_rank`) used by the in-memory
+  repository; one shared case table holds it, the in-memory repository, SQLite and PostgreSQL
+  to the same choice. The SQL query is unchanged and no cached success column is added
+  (rationale in `docs/database.md`, issue #30).
 - Point the operator guides to the ops-control recipe for installing FastDeploy and
   document how its pyinfra service initializes users and configures legacy token expiry.
   Clarify how registered jobs can continue to run Ansible playbooks.

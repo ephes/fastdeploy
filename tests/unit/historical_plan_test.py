@@ -10,6 +10,7 @@ from deploy.adapters import orm
 from deploy.domain import commands, model
 from deploy.service_layer import handlers
 from deploy.service_layer.unit_of_work import SqlAlchemyUnitOfWork
+from tests.historical_plan_cases import CASES, choose
 
 
 @pytest.fixture
@@ -97,3 +98,12 @@ async def test_reused_historical_plan_starts_first_persisted_step(request, backe
         ("prepare", "running"),
         ("verify", "pending"),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["sqlite", "in_memory"])
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
+async def test_success_rule_case_table(request, backend, case):
+    uow = request.getfixturevalue("sqlite_plan_uow" if backend == "sqlite" else "in_memory_uow")
+    repository, domain = await choose(uow, case, sql=backend == "sqlite")
+    assert repository == domain == case.expected

@@ -1,3 +1,5 @@
+import ipaddress
+import re
 import typing
 from datetime import datetime
 from pathlib import Path
@@ -19,6 +21,59 @@ class RestorePolicy(BaseModel):
     bucket: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]*[a-z0-9]$")
     # One runner service can serve several Echoport targets, each under its own prefix.
     prefixes: list[RestorePrefix] = Field(min_length=1)
+
+
+# Lower-case ASCII domain characters only: no wildcard, no Unicode (browsers send punycode).
+_ORIGIN_DOMAIN = re.compile(r"[a-z0-9._-]+")
+_NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _browser_ipv6(address: ipaddress.IPv6Address) -> str:
+    """Serialize like a browser: lower-case hex pieces, first longest zero run (2+) as "::"."""
+    pieces = [int.from_bytes(address.packed[i : i + 2]) for i in range(0, 16, 2)]
+    start, length = -1, 1
+    for index in range(8):
+        run = next((n for n in range(8 - index) if pieces[index + n] != 0), 8 - index)
+        if run > length:
+            start, length = index, run
+    if start < 0:
+        return ":".join(f"{piece:x}" for piece in pieces)
+    head = ":".join(f"{piece:x}" for piece in pieces[:start])
+    tail = ":".join(f"{piece:x}" for piece in pieces[start + length :])
+    return f"{head}::{tail}"
+
+
+def _is_canonical_host(host: str) -> bool:
+    """Whether host is as a browser serializes it (WHATWG URL host serialization)."""
+    if host.startswith("["):
+        try:
+            return host == f"[{_browser_ipv6(ipaddress.IPv6Address(host[1:-1]))}]"
+        except ValueError:
+            return False
+    if not _ORIGIN_DOMAIN.fullmatch(host):
+        return False
+    # A host whose last label is numeric is an IPv4 address to a browser, serialized as dotted quad.
+    if _NUMERIC_LABEL.fullmatch(host.removesuffix(".").rsplit(".", 1)[-1]):
+        try:
+            return str(ipaddress.IPv4Address(host)) == host
+        except ValueError:
+            return False
+    return True
+
+
+def _is_canonical_origin(origin: str) -> bool:
+    """Whether origin is exactly how a browser serializes an http(s) origin."""
+    try:
+        parts = urlsplit(origin)
+        scheme, hostname, port = parts.scheme, parts.hostname, parts.port
+    except ValueError:
+        return False
+    if scheme not in _DEFAULT_PORTS or not hostname or port in (0, _DEFAULT_PORTS[scheme]):
+        return False
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    netloc = host if port is None else f"{host}:{port}"
+    return origin == f"{scheme}://{netloc}" and _is_canonical_host(host)
 
 
 class Settings(BaseSettings):
@@ -72,11 +127,10 @@ class Settings(BaseSettings):
     db_engine: typing.Any = None
     secret_key: str = Field(...)
     path_for_deploy: str
-    origins: list[str] = [
-        "http://localhost",
-        "http://localhost:5173",
-        "https://deploy.staging.wersdoerfer.de",
-    ]
+    # Browser origins other than FastDeploy's own that may call the API with
+    # credentials (CORS). Same-origin use needs no entry; development servers
+    # such as Vite's http://localhost:5173 have to be configured explicitly.
+    origins: list[str] = []
     service_playbook_roots: list[Path] = []
     project_root: Path = ROOT_DIR
     services_dir_name: str = Field("services", alias="services_root")
@@ -105,6 +159,17 @@ class Settings(BaseSettings):
         if port == 0:
             raise ValueError("API base port must be an integer between 1 and 65535")
         return value.rstrip("/")
+
+    @field_validator("origins")
+    @classmethod
+    def exact_origins(cls, value: list[str]) -> list[str]:
+        # Browsers send Origin in canonical form (lower case, ASCII host, no default
+        # port, no path) and CORS compares it literally: anything else never matches,
+        # and a wildcard would let other sites make credentialed requests.
+        for origin in value:
+            if not _is_canonical_origin(origin):
+                raise ValueError("CORS origins must be canonical http(s)://host[:port] values without path")
+        return value
 
     @model_validator(mode="after")
     def deployment_token_covers_runner(self) -> "Settings":

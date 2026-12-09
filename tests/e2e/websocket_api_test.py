@@ -70,8 +70,9 @@ def ws_path(client_id):
         ("legacy-string", 200, "success"),
         ("invalid", 401, "failure"),
         ("expired", 401, "failure"),
-        ("missing", 200, "failure"),
-        ("out-of-range", 200, "failure"),
+        # Interactive tokens need an expiry on REST and websocket paths alike.
+        ("missing", 401, "failure"),
+        ("out-of-range", 401, "failure"),
     ],
 )
 def test_user_token_expiry_admission(
@@ -98,6 +99,33 @@ def test_user_token_expiry_admission(
             if ws_status == "failure":
                 assert_refused(ws, 1008)
         decode.assert_called_once()
+
+
+def test_websocket_refuses_user_token_from_its_exp_instant(ws_client, monkeypatch) -> None:
+    """REST accepts a token through its exp second; the websocket refuses it from the exp instant."""
+    from deploy import auth
+    from deploy.adapters import websocket as websocket_module
+
+    expiry = int(datetime.now(timezone.utc).timestamp())
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            # Half a second into the exp second, for the decoder and the connection manager alike.
+            return datetime.fromtimestamp(expiry + 0.5, tz)
+
+    monkeypatch.setattr(auth, "datetime", Clock)
+    monkeypatch.setattr(websocket_module, "datetime", Clock)
+    token = jwt.encode(
+        {"type": "user", "user": "user", "exp": expiry}, settings.secret_key, algorithm=settings.token_sign_algorithm
+    )
+    assert ws_client.get("/users/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    with ws_client.websocket_connect(ws_path(uuid4())) as ws:
+        ws.send_json({"access_token": token})
+        answer = ws.receive_json()
+        assert answer["status"] == "failure"
+        assert "expired" in answer["detail"]
+        assert_refused(ws, 1008)
 
 
 def test_websocket_service_token_is_rejected_and_connection_released(ws_client, cm):

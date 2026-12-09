@@ -44,9 +44,16 @@ just db-start
 just db-create
 just createuser
 
+# Allow the Vite development server (http://localhost:5173) to call the API
+echo "ORIGINS='[\"http://localhost:5173\"]'" >> .env
+
 # Start development server
 just dev
 ```
+
+FastDeploy grants no cross-origin (CORS) access by default; the web interface it
+serves under `/static/` uses its own origin. The development server runs on a
+different origin and therefore needs the explicit `ORIGINS` entry.
 
 ## Architecture
 

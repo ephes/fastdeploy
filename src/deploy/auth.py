@@ -128,7 +128,9 @@ def token_to_payload(token: str) -> dict:
 
     PyJWT verifies signatures and claims. Preserve python-jose's whole-second
     expiry boundary and iat type check below, allowing future iat values.
-    Raise ExpiredSignatureError for expired tokens; exp remains optional.
+    Raise ExpiredSignatureError for expired tokens. exp is optional here because
+    service tokens are bounded by their records; user tokens require it in
+    user_from_token_with_expiry.
     """
     payload, _ = _decode_token(token)
     return payload
@@ -174,15 +176,24 @@ def _identity_string(value: object, *, maximum: int = 255, allow_empty: bool = F
 async def user_from_token(token: str, uow: AbstractUnitOfWork) -> User:
     """
     Turn a JWT token into a User model.
+
+    Interactive (user) tokens must carry an expiry on every path, REST and
+    websocket alike; only the service token paths keep their own rules.
     """
-    return await _user_from_payload(token_to_payload(token), uow)
+    user, _ = await user_from_token_with_expiry(token, uow)
+    return user
 
 
 async def user_from_token_with_expiry(token: str, uow: AbstractUnitOfWork) -> tuple[User, int]:
-    """Authenticate a user and require a numeric expiry for session scheduling."""
+    """Authenticate a user and require a numeric expiry for every interactive session."""
     payload, expires_at = _decode_token(token)
     if expires_at is None:
         raise InvalidCredentials("access token expiry is required")
+    try:
+        datetime.fromtimestamp(expires_at, timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        # An expiry no session can be scheduled for is no time limit either.
+        raise InvalidCredentials("access token expiry is out of range") from None
     user = await _user_from_payload(payload, uow)
     # The user lookup can outlast the token. Recheck time without decoding again.
     if expires_at < int(datetime.now(timezone.utc).timestamp()):

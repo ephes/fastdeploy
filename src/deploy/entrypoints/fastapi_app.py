@@ -98,13 +98,31 @@ app.include_router(deployments.router)
 app.include_router(deployed_services.router)
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+class ConfiguredCORS:
+    """Answer CORS only for the explicitly configured origins; none by default.
+
+    Same-origin requests never depend on CORS. Without configured origins no
+    CORS header is added and preflights reach the routes unchanged.
+    """
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+        self._cors: tuple[tuple[str, ...], ASGIApp] | None = None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        origins = tuple(settings.origins)
+        if not origins:
+            await self.app(scope, receive, send)
+            return
+        if self._cors is None or self._cors[0] != origins:
+            cors = CORSMiddleware(
+                self.app, allow_origins=origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
+            )
+            self._cors = (origins, cors)
+        await self._cors[1](scope, receive, send)
+
+
+app.add_middleware(ConfiguredCORS)
 
 
 @app.middleware("http")

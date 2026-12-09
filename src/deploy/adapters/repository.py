@@ -408,6 +408,10 @@ class SqlAlchemyDeploymentRepository(AbstractDeploymentRepository):
         A deployment is successful if it is finished, has at least one step
         and all of its steps succeeded. A step with a missing state or any
         state other than success disqualifies it.
+
+        This is model.Deployment.succeeded_with and model.Deployment.plan_rank
+        as one query, so planning never loads the steps of every historical
+        deployment. tests/historical_plan_cases.py holds both to one case table.
         """
         statement = text(
             """
@@ -535,21 +539,16 @@ class InMemoryDeploymentRepository(AbstractDeploymentRepository):
         if self.step_repository is None:
             return None
 
-        latest: tuple[bool, datetime | None, int] | None = None
-
-        for deployment in self._deployments:
-            if deployment.service_id != service_id or deployment.finished is None or deployment.id is None:
-                continue
-
-            steps = await self.step_repository.get_steps_by_deployment(deployment.id)
-            if not steps or any(step.state != "success" for step in steps):
-                continue
-
-            order = (deployment.started is not None, deployment.started, deployment.id)
-            if latest is None or order > latest:
-                latest = order
-
-        return latest[2] if latest is not None else None
+        successful = [
+            deployment
+            for deployment in self._deployments
+            if deployment.service_id == service_id
+            and deployment.id is not None
+            and deployment.succeeded_with(await self.step_repository.get_steps_by_deployment(deployment.id))
+        ]
+        if not successful:
+            return None
+        return max(successful, key=model.Deployment.plan_rank).id
 
     async def list(self, *, limit=None, before_id=None, service_id=None, unfinished_only=False):
         deployments = [

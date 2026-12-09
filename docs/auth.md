@@ -22,8 +22,13 @@ creates a new exception and header mapping so traceback state is request-local.
 
 HTTP and WebSocket authentication both accept signed user tokens with an
 integer expiry, including legacy strings containing an integer Unix timestamp.
-WebSocket authentication requires an expiry that can be represented as a UTC
-datetime so it can schedule session closure.
+Both require the expiry: a user token without `exp`, or with one that cannot be
+represented as a UTC datetime, is refused on every interactive path (HTTP 401,
+WebSocket close 1008), so every user session is time limited. HTTP accepts a
+token through the second of its `exp` and refuses it from the next one; a
+WebSocket admits it only before the `exp` instant; an authenticated socket is
+closed five seconds (`EXPIRY_GRACE_SECONDS`) after that instant unless it
+re-authenticates with a newer token.
 
 When server code calls `create_access_token()`, omitting `expires_delta` uses a
 15-minute default. An explicit `timedelta(0)` or any negative lifetime issues a
@@ -182,8 +187,9 @@ task reads and passes to the deploy script with `--config`; it is not passed in 
 JWT signing and verification use PyJWT with an explicit HMAC algorithm (`HS256` by default;
 `TOKEN_SIGN_ALGORITHM` also accepts `HS384` and `HS512`). Existing python-jose tokens remain
 valid with the same secret and algorithm. No asymmetric signing dependency is needed.
-Expiry retains the previous whole-second boundary; tokens without `exp` remain accepted
-by the decoder, while every issuance path adds `exp`. Service-token revocation and the
+Expiry retains the previous whole-second boundary. The shared decoder still reads tokens
+without `exp`, and every issuance path adds `exp`; user tokens without it are refused (see
+above). Service tokens are bounded by their recorded expiry; their revocation and the
 legacy grace deadline remain unchanged.
 
 ## Response privacy
@@ -267,7 +273,8 @@ without NUL; HTTP and CLI reject invalid origins before issuance or retention cl
 
 JWT `iat`/`exp` claims accept finite integral numbers and legacy integer strings;
 booleans, fractional dates and nonfinite numbers are invalid credentials.
-Future `iat`, optional `exp` and whole-second expiry comparison remain supported.
+Future `iat` and whole-second expiry comparison remain supported; `exp` is optional only
+for non-user tokens.
 Each browser login submission owns its result, superseding earlier submissions
 (including when the new form is incomplete). Logout also invalidates pending attempts.
 Form-encoded password bodies live only in per-request options, never shared client defaults.

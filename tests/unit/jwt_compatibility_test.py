@@ -150,3 +150,76 @@ async def test_old_legacy_service_token_grace(in_memory_uow, service, user, monk
     monkeypatch.setattr(settings, "legacy_service_tokens_accepted_until", datetime.fromtimestamp(1, timezone.utc))
     with pytest.raises(ValueError, match="legacy"):
         await auth.service_from_token(FIXTURES["legacy"]["signed"], in_memory_uow)
+
+
+async def refusal(path, token, uow):
+    """Return the refusal one interactive access path produces for a user token."""
+    try:
+        if path == "rest":
+            await dependencies.get_current_active_user(token=token, bus=SimpleNamespace(uow=uow))
+        else:
+            await auth.user_from_token_with_expiry(token, uow)
+    except HTTPException as exc:
+        return exc.status_code
+    except (auth.InvalidCredentials, jwt.InvalidTokenError) as exc:
+        return type(exc).__name__
+    return None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["rest", "websocket"])
+async def test_old_user_token_without_expiry_is_refused_interactively(in_memory_uow, user, path):
+    async with in_memory_uow:
+        await in_memory_uow.users.add(user)
+        await in_memory_uow.commit()
+    # The decoder still reads it (shared with service tokens), the user paths refuse it.
+    assert auth.token_to_payload(FIXTURES["no_exp"]["signed"]) == FIXTURES["no_exp"]["claims"]
+    expected = 401 if path == "rest" else "InvalidCredentials"
+    assert await refusal(path, FIXTURES["no_exp"]["signed"], in_memory_uow) == expected
+    assert await refusal(path, FIXTURES["user"]["signed"], in_memory_uow) is None
+    with pytest.raises(auth.InvalidCredentials, match="expiry is required"):
+        await auth.user_from_token(FIXTURES["no_exp"]["signed"], in_memory_uow)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("exp", "accepted"), [(2000000000, True), (1999999999, False), (10**20, False)])
+async def test_rest_user_token_expiry_whole_second_boundary(in_memory_uow, user, monkeypatch, exp, accepted):
+    """REST accepts a user token through the second of its exp (websocket: tests/e2e/websocket_api_test.py)."""
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromtimestamp(2000000000.75, tz)
+
+    async with in_memory_uow:
+        await in_memory_uow.users.add(user)
+        await in_memory_uow.commit()
+    monkeypatch.setattr(auth, "datetime", Clock)
+    token = jwt.encode({"type": "user", "user": user.name, "exp": exp}, settings.secret_key, algorithm="HS256")
+    assert await refusal("rest", token, in_memory_uow) == (None if accepted else 401)
+
+
+@pytest.mark.asyncio
+async def test_service_token_expiry_stays_bound_to_its_record(in_memory_uow, service, user):
+    from deploy.domain.model import ServiceToken
+
+    async with in_memory_uow:
+        await in_memory_uow.services.add(service)
+        await in_memory_uow.users.add(user)
+        record = ServiceToken(
+            jti="record-bound",
+            service=service.name,
+            user=user.name,
+            origin="GitHub",
+            issued_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        await in_memory_uow.service_tokens.add(record)
+        await in_memory_uow.commit()
+    claims = {"type": "service", "service": service.name, "user": user.name, "origin": "GitHub", "jti": "record-bound"}
+    signed = jwt.encode(claims, settings.secret_key, algorithm="HS256")
+    # Service tokens are not interactive: the recorded expiry bounds them, not a JWT claim.
+    assert await auth.service_from_token(signed, in_memory_uow) == service
+    record.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    with pytest.raises(ValueError, match="expired"):
+        await auth.service_from_token(signed, in_memory_uow)

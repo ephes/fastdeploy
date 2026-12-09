@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -5,7 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 
 from deploy.adapters import orm
-from deploy.auth import service_from_token
+from deploy.auth import service_from_token, token_to_payload
 from deploy.config import settings
 from deploy.entrypoints.routers.users import ServiceIn, UserOut
 
@@ -35,6 +36,9 @@ async def test_api_token(app, user_in_db, password):
     assert response.status_code == 200
     access_token = response.json().get("access_token")
     assert access_token is not None
+    # The login token is time limited by the configured lifetime.
+    lifetime = token_to_payload(access_token)["exp"] - datetime.now(timezone.utc).timestamp()
+    assert settings.access_token_expire_minutes * 60 - 5 < lifetime <= settings.access_token_expire_minutes * 60
 
     # use fetched token to assert we are authenticated now
     headers = {"authorization": f"Bearer {access_token}"}

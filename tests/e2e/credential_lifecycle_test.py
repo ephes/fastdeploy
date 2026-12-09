@@ -174,7 +174,8 @@ async def test_config_response_rechecks_same_credentials_after_expiry(app, deplo
     assert "config" not in second.text
 
 
-async def test_private_response_policy_preserves_cors_vary(app, valid_access_token_in_db):
+async def test_private_response_policy_preserves_cors_vary(app, valid_access_token_in_db, monkeypatch):
+    monkeypatch.setattr(settings, "origins", ["http://localhost:5173"])
     headers = {"authorization": f"Bearer {valid_access_token_in_db}", "origin": settings.origins[0]}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/services/", headers=headers)

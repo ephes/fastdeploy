@@ -53,6 +53,34 @@ started and finished.
 A deployment has a list of steps that have to be taken to deploy the
 service.
 
+### Plan from the last successful deployment
+
+A new deployment takes its planned steps from the service's last successful
+deployment. A deployment is successful when it is finished, has at least one
+step and every step is in state `success`; a step without a state (a legacy
+`NULL`) or in any other state disqualifies it. Deployments of other services
+never count. Among the successful ones the latest `started` wins, deployments
+without a start come after all started ones, and equal or missing starts go to
+the greatest deployment ID (`started desc nulls last, id desc`). Without such
+a deployment (the first deployment, or every earlier one is disqualified) the
+plan comes from the steps configured for the service, and from a single
+`Unknown step` placeholder if none are configured.
+
+The rule lives in the domain model (`Deployment.succeeded_with` and
+`Deployment.plan_rank`), which the in-memory repository uses. The SQL
+repository evaluates the same rule in one query and loads only the chosen
+deployment's steps. A shared case table (`tests/historical_plan_cases.py`)
+holds the domain rule, the in-memory repository, SQLite and PostgreSQL to the
+same choice.
+
+There is deliberately no stored `success` column as a cache (proposed in issue
+#30). It would need a manual schema change with a backfill of every existing
+deployment, and every finish path (deploy task, orphan reconciliation, launch
+failure) would have to set it in the same transaction, or plans would come from
+a stale flag. The single query already answers per service with the existing
+`(deployment_id, id)` step index, and loading all historical steps instead
+would make the SQL path more expensive.
+
 ## Step
 
 A step is a single step in a deployment. It has a name and stores when

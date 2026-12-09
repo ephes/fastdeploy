@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from pydantic import ValidationError
 
@@ -58,5 +60,65 @@ def test_invalid_api_base_is_rejected_at_admission(monkeypatch, api_url):
 def test_rejected_api_base_is_not_echoed(monkeypatch, api_url):
     monkeypatch.setenv("API_URL", api_url)
     with pytest.raises(ValidationError) as error:
+        Settings(secret_key="test-secret", path_for_deploy="/tmp/deploy")
+    assert "hunter2" not in str(error.value)
+
+
+def test_cors_origins_default_to_none():
+    assert Settings.model_fields["origins"].default == []
+
+
+def test_explicit_cors_origins_are_accepted(monkeypatch):
+    origins = [
+        "http://localhost:5173",
+        "https://deploy.example.test",
+        "https://deploy.example.test.",
+        "https://my_host.example.test",
+        "https://deploy..example.test",
+        "https://edge-.example.test",
+        "http://127.0.0.1:8080",
+        "http://[::1]:5173",
+        "http://[::ffff:102:304]",
+        "http://[1:0:0:1::1]",
+    ]
+    monkeypatch.setenv("ORIGINS", json.dumps(origins))
+    settings = Settings(secret_key="test-secret", path_for_deploy="/tmp/deploy")
+    assert settings.origins == origins
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "*",
+        "null",
+        "localhost:5173",
+        "ftp://deploy.example.test",
+        "http://localhost:5173/",
+        "https://deploy.example.test/app",
+        "https://deploy.example.test?x=1",
+        "https://user:hunter2@deploy.example.test",
+        "https://Deploy.example.test",
+        "HTTPS://deploy.example.test",
+        " https://deploy.example.test",
+        "https://deploy.example.test:hunter2",
+        "https://deploy.example.test:0",
+        "https://deploy.example.test:443",
+        "http://localhost:80",
+        "http://localhost:05173",
+        "https://*.example.test",
+        "https://bücher.example.test",
+        "http://127.1:8080",
+        "http://0x7f.0.0.1",
+        "http://example.123",
+        "http://[0:0:0:0:0:0:0:1]:5173",
+        "http://[::FFFF:1.2.3.4]",
+        "http://[::ffff:1.2.3.4]",
+        "http://[1:0:0:0:1::1]",
+        "http://[0:0:0:0:0:0:0:1]",
+    ],
+)
+def test_inexact_cors_origins_are_rejected_without_echo(monkeypatch, origin):
+    monkeypatch.setenv("ORIGINS", json.dumps([origin]))
+    with pytest.raises(ValidationError, match="origins") as error:
         Settings(secret_key="test-secret", path_for_deploy="/tmp/deploy")
     assert "hunter2" not in str(error.value)

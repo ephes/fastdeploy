@@ -121,7 +121,15 @@ DEPLOYMENT_CONTEXT_MAX_BYTES=65536  # largest JSON encoded context of POST /depl
 
 # API configuration
 API_URL=http://localhost:8000
+
+# Browser origins besides FastDeploy's own that may call the API (CORS, default none)
+# ORIGINS='["http://localhost:5173"]'  # needed for the Vite development server, see Development
 ```
+
+`ORIGINS` is a JSON list of exact browser origins (`http(s)://host[:port]`, lower case,
+no trailing slash, path or wildcard). The default is empty: the web interface served by
+FastDeploy itself (`/static/`) talks to its own origin and needs no CORS. Only a
+frontend hosted on a different origin needs its origin listed here.
 
 `API_URL` must be an absolute HTTP(S) URL without credentials, a query or a fragment.
 FastDeploy preserves a reverse-proxy prefix such as `https://deploy.example.test/team/deploy/`
@@ -214,6 +222,17 @@ just docs-serve    # MkDocs documentation
 # Or use honcho directly
 honcho start
 ```
+
+The Vite development server (`just frontend`, part of `just dev`) serves the
+frontend from `http://localhost:5173` and calls the API on `http://localhost:8000`,
+a different origin. Allow it explicitly in your local `.env` before starting the
+backend:
+
+```shell
+ORIGINS='["http://localhost:5173"]'
+```
+
+Without this entry the browser blocks the frontend's API requests (no CORS headers).
 
 `just dev` and `just dev-backend` check for local TCP listeners on the web
 ports they use. They read the same database configuration as the Honcho backend

@@ -30,6 +30,8 @@ callback `ansible/callback_plugins/json_cb.py` remains (see
 
 FastDeploy also supports `DEPLOYMENT_ORPHAN_RECONCILE_DELAY_SECONDS` (default: `300`) in its `.env`. A deployment is only treated as orphaned once neither its start nor any step activity happened within this delay. This prevents brand-new deployments from being auto-finished before their steps are created, and deployments whose deploy task is still retrying to finish them from being finished early.
 
+`ORIGINS` (default: empty) lists browser origins other than FastDeploy's own that may call the API with credentials (CORS), as a JSON list of exact `http(s)://host[:port]` values. The installed web interface is served by FastDeploy itself and needs no entry. Configure the real origin before deploying only if a frontend is hosted separately; local development origins such as `http://localhost:5173` belong in a development `.env` only.
+
 Deployments are single-flight per service: starting a deployment while the same service still has an active one returns `409 Conflict`. Other unfinished deployments that have reached the deployment token lifetime (`DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES`, default `480`) allow a new start.
 
 A start rechecks up to 50 orphan candidates and finishes eligible orphans on success. If it finds a 51st candidate, it refuses admission without changes. Open deployment history or call `GET /deployments/` with a user token to reconcile the backlog in batches, then retry. See [deployment admission](endpoints.md#post-deployments).

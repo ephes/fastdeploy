@@ -1,6 +1,6 @@
 import abc
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -9,6 +9,7 @@ from hashlib import sha256
 from . import events as events_module
 
 OPEN_STEP_STATES = ("pending", "running")
+SUCCESS_STEP_STATE = "success"
 
 
 @dataclass(frozen=True)
@@ -389,6 +390,30 @@ class Deployment(EventsMixin):
 
     def __repr__(self):
         return f"Deployment(id={self.id}, service_id={self.service_id})"
+
+    def succeeded_with(self, steps: Iterable[Step]) -> bool:
+        """
+        Whether this deployment, with the given steps, can serve as a plan for the next one.
+
+        It must be finished and have at least one step, and every step must be
+        in state ``success``. A missing state (a legacy NULL) or any other state
+        disqualifies it, so an orphaned or failed deployment never qualifies.
+        The SQL repository evaluates the same rule in a single query.
+        """
+        states = [step.state for step in steps]
+        return self.finished is not None and bool(states) and all(state == SUCCESS_STEP_STATE for state in states)
+
+    def plan_rank(self) -> tuple[bool, datetime | None, int]:
+        """
+        Order successful deployments as plan sources: the highest rank wins.
+
+        Latest start first, deployments without a start after all started ones,
+        and the greatest ID on equal (or missing) starts. Matches the SQL order
+        ``started desc nulls last, id desc``.
+        """
+        if self.id is None:
+            raise ValueError("an unsaved deployment has no plan rank")
+        return (self.started is not None, self.started, self.id)
 
     def __eq__(self, other):
         if not isinstance(other, Deployment):
