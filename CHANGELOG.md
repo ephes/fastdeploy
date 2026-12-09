@@ -27,6 +27,8 @@ Unreleased
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Resolve three frontend development dependency audit findings by updating glob to
+  14.0.9, minimatch to 11.0.12 and ws to 8.23.1.
 - Serialize manual service deletion with inventory sync to keep concurrent deletion from rolling back sync updates.
 - Check deployment activity after locking each service considered for removal during sync.
 - Apply service sync updates and list them in the receipt in stable service name order.
