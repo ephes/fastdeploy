@@ -496,23 +496,69 @@ async def test_authenticate_user_spends_a_hash_check_for_an_unknown_user(uow):
         calls.append(threading.current_thread())
 
     with (
-        patch.object(auth.PWD_CONTEXT, "dummy_verify", recording_dummy_verify),
+        patch.object(auth, "dummy_verify", recording_dummy_verify),
         pytest.raises((NoResultFound, StopIteration)),
     ):
         await auth.authenticate_user("no-such-user", "password", uow)
     assert len(calls) == 1 and calls[0] is not threading.main_thread()
 
 
-@pytest_asyncio.fixture(loop_scope="function")
-async def bcrypt_user_in_db(uow, monkeypatch):
-    """A user whose password is hashed with bcrypt, the production scheme (the tests use a fast one)."""
-    from passlib.context import CryptContext
+# Made with passlib 1.7.4 (bcrypt 4.2.0 backend, cost 4) before passlib was removed.
+PASSLIB_HASHES = {
+    "2b": "$2b$04$FvkAwlpLV.nDdopmZiEebO7Xm1zOOO8UfXvLoVTQy48eXJ8OzLfAO",
+    "2a": "$2a$04$4zqCB/7LtIDrHqYqUYmdiOtfV2dGDu00AEP2VgSN4vQ31WvzLOmHq",
+    "2y": "$2y$04$/mozO0xmZhfEdQFYl6jAnukb.O0a.vMlMVcJUYczsmCMCGSQcEjlS",
+}
+PASSLIB_PASSWORD = "synthetic-password"
+# passlib hashed only the first 72 bytes of this 84-byte password.
+PASSLIB_LONG_HASH = "$2b$04$dw5EerAhINpba/ZCiLLylOfpaqfHkmCocTd8zZTJV/Qb6D5eUAMJ2"
+PASSLIB_LONG_PASSWORD = "\u00e4" * 40 + "tail"
 
+
+@pytest.mark.parametrize("ident", sorted(PASSLIB_HASHES))
+async def test_passlib_hashes_still_verify(ident):
+    assert verify_password(PASSLIB_PASSWORD, PASSLIB_HASHES[ident])
+    assert not verify_password(PASSLIB_PASSWORD + "x", PASSLIB_HASHES[ident])
+
+
+async def test_long_passwords_are_cut_to_72_bytes_like_passlib():
+    assert verify_password(PASSLIB_LONG_PASSWORD, PASSLIB_LONG_HASH)
+    assert verify_password("\u00e4" * 36, PASSLIB_LONG_HASH)
+    assert not verify_password("\u00e4" * 35, PASSLIB_LONG_HASH)
+
+
+async def test_new_hashes_are_bcrypt_2b_with_the_configured_cost(monkeypatch):
     from deploy import auth
 
-    context = CryptContext(schemes=["bcrypt"], bcrypt__rounds=4)
-    monkeypatch.setattr(auth, "PWD_CONTEXT", context)
-    user = model.User(name="bcrypt-user", password=context.hash("password"))
+    monkeypatch.setattr(settings, "password_hash_rounds", 5)
+    hashed = auth.get_password_hash(PASSLIB_PASSWORD)
+    assert hashed.startswith("$2b$05$")
+    assert verify_password(PASSLIB_PASSWORD, hashed)
+
+
+@pytest.mark.parametrize(
+    "unusable",
+    [
+        "not-a-hash",
+        "",
+        "$2b$04$short",
+        "\u00e4" * 60,
+        "$2b$03$" + "a" * 53,
+        "$2x$04$" + "a" * 53,
+        "$2b$04$" + "a" * 52 + "!",
+        PASSLIB_HASHES["2b"] + "\n",
+        None,
+    ],
+)
+async def test_unusable_stored_hash_raises_value_error(unusable):
+    with pytest.raises(ValueError):
+        verify_password(PASSLIB_PASSWORD, unusable)
+
+
+@pytest_asyncio.fixture(loop_scope="function")
+async def bcrypt_user_in_db(uow):
+    """A user whose password hash passlib made, as stored by earlier releases."""
+    user = model.User(name="bcrypt-user", password=PASSLIB_HASHES["2b"])
     async with uow:
         await uow.users.add(user)
         await uow.commit()
@@ -522,7 +568,7 @@ async def bcrypt_user_in_db(uow, monkeypatch):
 async def test_authenticate_user_with_bcrypt(uow, bcrypt_user_in_db):
     from deploy import auth
 
-    assert (await auth.authenticate_user(bcrypt_user_in_db.name, "password", uow)).name == "bcrypt-user"
+    assert (await auth.authenticate_user(bcrypt_user_in_db.name, PASSLIB_PASSWORD, uow)).name == "bcrypt-user"
     with pytest.raises(ValueError, match="invalid password"):
         await auth.authenticate_user(bcrypt_user_in_db.name, "wrong", uow)
 
@@ -540,7 +586,7 @@ async def test_authenticate_user_spends_a_hash_check_when_bcrypt_refuses_the_pas
 
     calls = []
     with (
-        patch.object(auth.PWD_CONTEXT, "dummy_verify", lambda *args, **kwargs: calls.append(1)),
+        patch.object(auth, "dummy_verify", lambda *args, **kwargs: calls.append(1)),
         pytest.raises(ValueError, match=r"^invalid password$"),
     ):
         await auth.authenticate_user(bcrypt_user_in_db.name, refused_password, uow)
@@ -556,7 +602,7 @@ async def test_authenticate_user_spends_a_hash_check_for_an_unusable_stored_hash
         await uow.commit()
     calls = []
     with (
-        patch.object(auth.PWD_CONTEXT, "dummy_verify", lambda *args, **kwargs: calls.append(1)),
+        patch.object(auth, "dummy_verify", lambda *args, **kwargs: calls.append(1)),
         pytest.raises(ValueError, match="invalid password"),
     ):
         await auth.authenticate_user(user_in_db.name, "password", uow)

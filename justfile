@@ -143,13 +143,13 @@ docs-serve:
 # Run all tests (Python + JavaScript)
 test:
     @echo "Running Python tests..."
-    SECRET_KEY="${SECRET_KEY:-test-secret-key}" PATH_FOR_DEPLOY="${PATH_FOR_DEPLOY:-/tmp/deploy}" PYTHONPATH=src uv run pytest
+    SECRET_KEY="${SECRET_KEY:-test-secret-key-with-at-least-32-bytes}" PATH_FOR_DEPLOY="${PATH_FOR_DEPLOY:-/tmp/deploy}" PYTHONPATH=src uv run pytest
     @echo "Running JavaScript tests..."
     cd frontend && npm test
 
 # Run Python tests only
 test-python *ARGS:
-    SECRET_KEY="${SECRET_KEY:-test-secret-key}" PATH_FOR_DEPLOY="${PATH_FOR_DEPLOY:-/tmp/deploy}" PYTHONPATH=src uv run pytest {{ARGS}}
+    SECRET_KEY="${SECRET_KEY:-test-secret-key-with-at-least-32-bytes}" PATH_FOR_DEPLOY="${PATH_FOR_DEPLOY:-/tmp/deploy}" PYTHONPATH=src uv run pytest {{ARGS}}
 
 # Run JavaScript tests only
 test-js:
@@ -158,7 +158,7 @@ test-js:
 # Run tests with coverage
 coverage:
     @echo "Running tests with coverage..."
-    SECRET_KEY="${SECRET_KEY:-test-secret-key}" PATH_FOR_DEPLOY="${PATH_FOR_DEPLOY:-/tmp/deploy}" PYTHONPATH=src uv run coverage run -m pytest
+    SECRET_KEY="${SECRET_KEY:-test-secret-key-with-at-least-32-bytes}" PATH_FOR_DEPLOY="${PATH_FOR_DEPLOY:-/tmp/deploy}" PYTHONPATH=src uv run coverage run -m pytest
     PYTHONPATH=src uv run coverage html
     @echo "Coverage report generated in htmlcov/"
     @echo "Opening coverage report..."

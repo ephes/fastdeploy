@@ -9,7 +9,7 @@ def test_websocket_timeout_rejects_invalid_values(value):
     with pytest.raises(ValidationError):
         Settings(
             _env_file=None,
-            secret_key="fixture-key",
+            secret_key="fixture-key-with-at-least-32-bytes",
             path_for_deploy="/tmp/fixture",
             websocket_auth_timeout_seconds=value,
         )
@@ -27,7 +27,7 @@ def test_websocket_timeout_rejects_invalid_values(value):
     ],
 )
 def test_lifecycle_duration_bounds(field, maximum, minimum):
-    base = {"_env_file": None, "secret_key": "fixture-key", "path_for_deploy": "/tmp/fixture"}
+    base = {"_env_file": None, "secret_key": "fixture-key-with-at-least-32-bytes", "path_for_deploy": "/tmp/fixture"}
     for value in (float("inf"), float("nan"), -1, minimum - 1, maximum + 1, 10**30):
         with pytest.raises(ValidationError):
             Settings(**base, **{field: value})
@@ -40,7 +40,7 @@ def test_finite_websocket_timeout_boundaries():
         assert (
             Settings(
                 _env_file=None,
-                secret_key="fixture-key",
+                secret_key="fixture-key-with-at-least-32-bytes",
                 path_for_deploy="/tmp/fixture",
                 websocket_auth_timeout_seconds=value,
             ).websocket_auth_timeout_seconds

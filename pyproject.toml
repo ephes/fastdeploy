@@ -15,7 +15,6 @@ dependencies = [
     "fastapi[all]>=0.141.1",
     "httpx>=0.27.2",
     "orjson>=3.11.6",
-    "passlib[bcrypt]>=1.7.4",
     "pydantic-settings>=2.5.2",
     "PyJWT>=2.10.1,<3",
     "rich>=13.9.2",
@@ -36,8 +35,8 @@ minversion = "6.0"
 env = [
     # "DATABASE_URL = sqlite:///:memory:?cache=shared",
     "D:DATABASE_URL = postgresql+asyncpg:///deploy_test",
-    "PASSWORD_HASH_ALGORITHM = ldap_md5",
-    "SECRET_KEY = test-secret-key",
+    "PASSWORD_HASH_ROUNDS = 4",
+    "SECRET_KEY = test-secret-key-with-at-least-32-bytes",
     "PATH_FOR_DEPLOY = /tmp/deploy",
 ]
 testpaths = "tests"
@@ -78,6 +77,8 @@ mypy_path = "src"
 
 [tool.uv]
 package = true
+# Security floors for transitive development packages (GHSA-22wc-j8c9-7gxg, GHSA-pjvx-prjx-h659).
+constraint-dependencies = ["filelock>=4.3.0", "nbconvert>=7.17.2"]
 
 [tool.uv.build-backend]
 module-name = "deploy"

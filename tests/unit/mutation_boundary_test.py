@@ -6,6 +6,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import OperationalError
 
+from deploy.config import settings
 from deploy.domain import commands
 from deploy.entrypoints import fastapi_app
 
@@ -26,6 +27,7 @@ async def test_commit_failure_is_server_error(
 ):
     commit = AsyncMock(side_effect=OperationalError("synthetic-private-query", {}, Exception("synthetic-secret")))
     monkeypatch.setattr(bus.uow, "commit", commit)
+    monkeypatch.setattr(settings, "service_token_admin_users", ["user"])
     if operation == "delete":
         # An existing finished deployment does not block deletion.
         deployment_in_db.finished = deployment_in_db.started
@@ -63,7 +65,8 @@ async def test_private_error_response_survives_logging_failure(app, monkeypatch)
     assert response.headers["Vary"] == "Authorization"
 
 
-async def test_delete_missing_service_is_still_404(app, valid_access_token_in_db):
+async def test_delete_missing_service_is_still_404(app, valid_access_token_in_db, monkeypatch):
+    monkeypatch.setattr(settings, "service_token_admin_users", ["user"])
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.delete(
             "/services/987", headers={"Authorization": f"Bearer {valid_access_token_in_db}"}

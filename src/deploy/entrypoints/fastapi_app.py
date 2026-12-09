@@ -18,7 +18,7 @@ from ..adapters.websocket import connection_manager
 from ..bootstrap import database_lifespan
 from ..config import settings
 from .helper_models import Bus
-from .routers import deployed_services, deployments, services, steps, users
+from .routers import deployments, services, steps, users
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +98,6 @@ app.include_router(users.router)
 app.include_router(steps.router)
 app.include_router(services.router)
 app.include_router(deployments.router)
-app.include_router(deployed_services.router)
 
 
 def _route_path(scope: Scope) -> str:
@@ -153,7 +152,7 @@ async def private_responses(request: Request, call_next: Callable[[Request], Awa
             logger.error("request_failed category=%s", type(exc).__name__)
         response = JSONResponse(status_code=500, content={"detail": "Internal server error"})
     path = request.url.path.rstrip("/")
-    if path in {"/token", "/service-token", "/services", "/deployed-services"} or any(
+    if path in {"/token", "/service-token", "/services"} or any(
         path == prefix or path.startswith(prefix + "/") for prefix in ("/deployments", "/steps")
     ):
         response.headers["Cache-Control"] = "private, no-store"

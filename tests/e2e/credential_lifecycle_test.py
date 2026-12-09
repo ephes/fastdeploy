@@ -112,12 +112,9 @@ def assert_private_response(response):
 
 
 async def test_secret_bearing_http_responses_are_not_stored(
-    app, service_in_db, deployed_service_in_db, valid_access_token_in_db, user_in_db, password, monkeypatch
+    app, service_in_db, valid_access_token_in_db, user_in_db, password, monkeypatch
 ):
-    from deploy.auth import create_access_token
-
     monkeypatch.setattr(settings, "service_token_admin_users", ["user"])
-    config_credential = create_access_token({"type": "config"}, timedelta(minutes=5))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         responses = [
             await client.post("/token", data={"username": user_in_db.name, "password": password}),
@@ -127,7 +124,6 @@ async def test_secret_bearing_http_responses_are_not_stored(
                 headers={"authorization": f"Bearer {valid_access_token_in_db}"},
             ),
             await client.get("/services/", headers={"authorization": f"Bearer {valid_access_token_in_db}"}),
-            await client.get("/deployed-services/", headers={"authorization": f"Bearer {config_credential}"}),
         ]
     for response in responses:
         assert response.status_code == 200
@@ -135,10 +131,9 @@ async def test_secret_bearing_http_responses_are_not_stored(
     assert responses[0].json()["access_token"]
     assert responses[1].json()["service_token"]
     assert responses[2].json()[0]["data"] == service_in_db.data
-    assert responses[3].json()[0]["config"] == deployed_service_in_db.config
 
 
-@pytest.mark.parametrize("path", ["/services/", "/deployed-services/", "/service-token", "/token"])
+@pytest.mark.parametrize("path", ["/services/", "/service-token", "/token"])
 async def test_secret_response_policy_includes_authentication_errors(app, path):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         if path == "/token":
@@ -151,27 +146,23 @@ async def test_secret_response_policy_includes_authentication_errors(app, path):
     assert_private_response(response)
 
 
-async def test_config_response_rechecks_same_credentials_after_expiry(app, deployed_service_in_db, monkeypatch):
-    from deploy import auth
+async def test_config_tokens_have_no_endpoint(app, deployed_service_in_db, service_in_db):
+    """No issuer ever minted "config" tokens; a validly signed one opens nothing."""
     from deploy.auth import create_access_token
 
     credential = create_access_token({"type": "config"}, timedelta(minutes=5))
     headers = {"authorization": f"Bearer {credential}"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        first = await client.get("/deployed-services/", headers=headers)
-        assert first.status_code == 200
-        assert_private_response(first)
-
-        class Later(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return datetime.now(UTC) + timedelta(minutes=10)
-
-        monkeypatch.setattr(auth, "datetime", Later)
-        second = await client.get("/deployed-services/", headers=headers)
-    assert second.status_code == 401
-    assert_private_response(second)
-    assert "config" not in second.text
+        inventory = await client.get("/deployed-services/", headers=headers)
+        others = [
+            await client.get("/services/", headers=headers),
+            await client.get("/users/me", headers=headers),
+            await client.get("/deployments/", headers=headers),
+        ]
+    assert inventory.status_code == 404
+    assert "config" not in inventory.text
+    assert [response.status_code for response in others] == [401, 401, 401]
+    assert "/deployed-services/" not in app.openapi()["paths"]
 
 
 async def test_private_response_policy_preserves_cors_vary(app, valid_access_token_in_db, monkeypatch):

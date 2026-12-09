@@ -14,7 +14,7 @@ from ...config import settings
 from ...domain import commands, model
 from ...domain.model import User
 from ...login_throttle import Attempt, login_throttle
-from ..dependencies import get_current_active_user
+from ..dependencies import get_current_active_user, is_admin
 from ..helper_models import Bus
 
 router = APIRouter()
@@ -147,7 +147,7 @@ async def service_token(
     """
     if user.name is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Could not validate credentials")
-    if user.name not in settings.service_token_admin_users:
+    if not is_admin(user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Service token issuance requires an administrator"
         )
@@ -185,7 +185,7 @@ async def revoke_service_token(
     started with it. Requires membership in SERVICE_TOKEN_ADMIN_USERS.
     Revoking an already revoked token succeeds again.
     """
-    if user.name not in settings.service_token_admin_users:
+    if not is_admin(user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Service token revocation requires an administrator"
         )

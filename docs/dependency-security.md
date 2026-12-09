@@ -1,5 +1,21 @@
 # Dependency security
 
+## December 2026 refresh and passlib removal
+
+The lock raises two development-group packages for advisories published on
+4 December 2026: filelock 4.2.10 to 4.4.1 (GHSA-22wc-j8c9-7gxg and related) and
+nbconvert 7.17.1 to 7.17.2 (GHSA-pjvx-prjx-h659, high). Both arrive through the
+notebook, pre-commit and docs chains, which production still installs with the
+default groups. `[tool.uv] constraint-dependencies` keeps `filelock>=4.3.0` and
+`nbconvert>=7.17.2` as floors for later re-locks. Only these two packages were
+upgraded (`uv lock --upgrade-package filelock --upgrade-package nbconvert`).
+
+passlib 1.7.4 is unmaintained and is removed from the runtime dependencies:
+`deploy.auth` calls `bcrypt` (still `<=4.2`, locked at 4.2.0) directly. Existing
+passlib hashes verify unchanged; see [authentication](auth.md). Because bcrypt
+4.2 panics instead of raising `ValueError` on some malformed hashes, the stored
+hash form is checked before it reaches bcrypt.
+
 ## November 2026 Soup Sieve refresh
 
 The frozen lock upgrades soupsieve 2.9 to 4.1 to address CVE-2026-126190

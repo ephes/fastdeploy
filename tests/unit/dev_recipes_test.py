@@ -124,7 +124,7 @@ def test_dev_postgres_treats_missing_lsof_as_a_free_port(tmp_path: Path) -> None
         "COMMAND_LOG": str(tmp_path / "commands"),
         "DATABASE_URL": "postgresql+asyncpg://localhost:55439/deploy",
         "PYTHONPATH": str(ROOT / "src"),
-        "SECRET_KEY": "test-secret-key",
+        "SECRET_KEY": "test-secret-key-with-at-least-32-bytes",
         "PATH_FOR_DEPLOY": str(tmp_path),
     }
     result = subprocess.run(

@@ -17,7 +17,7 @@ from deploy.config import Settings
 )
 def test_callbacks_use_normalized_api_base(monkeypatch, api_url, base):
     monkeypatch.setenv("API_URL", api_url)
-    settings = Settings(secret_key="test-secret", path_for_deploy="/tmp/deploy")
+    settings = Settings(secret_key="test-secret-with-at-least-32-bytes", path_for_deploy="/tmp/deploy")
 
     assert settings.steps_url == f"{base}/steps/"
     assert settings.deployment_finish_url == f"{base}/deployments/finish/"
@@ -40,7 +40,7 @@ def test_callbacks_use_normalized_api_base(monkeypatch, api_url, base):
 def test_invalid_api_base_is_rejected_at_admission(monkeypatch, api_url):
     monkeypatch.setenv("API_URL", api_url)
     with pytest.raises(ValidationError, match="api_url"):
-        Settings(secret_key="test-secret", path_for_deploy="/tmp/deploy")
+        Settings(secret_key="test-secret-with-at-least-32-bytes", path_for_deploy="/tmp/deploy")
 
 
 @pytest.mark.parametrize(
@@ -60,7 +60,7 @@ def test_invalid_api_base_is_rejected_at_admission(monkeypatch, api_url):
 def test_rejected_api_base_is_not_echoed(monkeypatch, api_url):
     monkeypatch.setenv("API_URL", api_url)
     with pytest.raises(ValidationError) as error:
-        Settings(secret_key="test-secret", path_for_deploy="/tmp/deploy")
+        Settings(secret_key="test-secret-with-at-least-32-bytes", path_for_deploy="/tmp/deploy")
     assert "hunter2" not in str(error.value)
 
 
@@ -82,7 +82,7 @@ def test_explicit_cors_origins_are_accepted(monkeypatch):
         "http://[1:0:0:1::1]",
     ]
     monkeypatch.setenv("ORIGINS", json.dumps(origins))
-    settings = Settings(secret_key="test-secret", path_for_deploy="/tmp/deploy")
+    settings = Settings(secret_key="test-secret-with-at-least-32-bytes", path_for_deploy="/tmp/deploy")
     assert settings.origins == origins
 
 
@@ -120,5 +120,40 @@ def test_explicit_cors_origins_are_accepted(monkeypatch):
 def test_inexact_cors_origins_are_rejected_without_echo(monkeypatch, origin):
     monkeypatch.setenv("ORIGINS", json.dumps([origin]))
     with pytest.raises(ValidationError, match="origins") as error:
-        Settings(secret_key="test-secret", path_for_deploy="/tmp/deploy")
+        Settings(secret_key="test-secret-with-at-least-32-bytes", path_for_deploy="/tmp/deploy")
     assert "hunter2" not in str(error.value)
+
+
+@pytest.mark.parametrize("key", ["k" * 31, "ä" * 15 + "k"])
+def test_secret_key_shorter_than_32_bytes_stops_startup(key):
+    with pytest.raises(ValidationError) as refused:
+        Settings(_env_file=None, secret_key=key, path_for_deploy="/tmp/deploy")
+    assert "at least 32 bytes" in str(refused.value)
+    assert key not in str(refused.value)
+
+
+@pytest.mark.parametrize("key", ["k" * 32, "ä" * 16])
+def test_secret_key_of_32_bytes_starts(key):
+    assert Settings(_env_file=None, secret_key=key, path_for_deploy="/tmp/deploy").secret_key == key
+
+
+def test_secret_key_length_is_checked_when_read_from_the_environment(monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "synthetic-short-key")
+    with pytest.raises(ValidationError) as refused:
+        Settings(_env_file=None, path_for_deploy="/tmp/deploy")
+    assert "synthetic-short-key" not in str(refused.value)
+
+
+def test_defaults_name_no_person(monkeypatch):
+    for name in ("SUDO_USER", "ADMIN_EMAIL", "PASSWORD_HASH_ROUNDS"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(_env_file=None, secret_key="k" * 32, path_for_deploy="/tmp/deploy")
+    assert settings.sudo_user == "deploy"
+    assert settings.admin_email == "admin@example.invalid"
+    assert settings.password_hash_rounds == 12
+
+
+@pytest.mark.parametrize("algorithm", ["ldap_md5", "argon2"])
+def test_only_bcrypt_is_accepted_as_password_hash_algorithm(algorithm):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, secret_key="k" * 32, path_for_deploy="/tmp/deploy", password_hash_algorithm=algorithm)

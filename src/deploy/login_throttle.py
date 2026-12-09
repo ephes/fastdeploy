@@ -2,13 +2,16 @@
 Limit failed logins on ``POST /token``.
 
 Attempts are counted per (user name, client address) and per client address
-inside a fixed window. An attempt is counted when it begins, before the
+inside a fixed window. IPv6 clients are counted by their /64 prefix (one
+host usually holds the whole prefix and can pick any address in it); IPv4
+clients, including IPv4-mapped IPv6 addresses, by their single address. An attempt is counted when it begins, before the
 password is checked, and taken back when the login succeeds, so requests sent
 in parallel cannot exceed the limit while their password checks are still
 running. The window for a failed attempt starts when its failure is recorded.
 State lives in this process, which matches the single API process.
 """
 
+import ipaddress
 import math
 import time
 from collections import OrderedDict
@@ -22,6 +25,21 @@ PRUNE_KEYS_PER_ATTEMPT = 4
 MAX_USERNAME_LENGTH = 256
 
 Key = tuple[str, ...]
+IPV6_CLIENT_PREFIX = 64
+
+
+def client_key(address: str) -> str:
+    """The part of a client address one budget is kept for."""
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        # Not an IP address (test clients, a missing peer): keep it as it is.
+        return address
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.IPv6Network((ip, IPV6_CLIENT_PREFIX), strict=False))
+    return str(ip)
 
 
 @dataclass(eq=False)
@@ -77,7 +95,8 @@ class LoginThrottle:
     @staticmethod
     def _keys(username: str, address: str) -> tuple[Key, Key]:
         name = username[:MAX_USERNAME_LENGTH].casefold()
-        return ("pair", name, address), ("address", address)
+        client = client_key(address)
+        return ("pair", name, client), ("address", client)
 
     def _store(self, key: Key, attempts: list[Attempt]) -> None:
         if attempts:

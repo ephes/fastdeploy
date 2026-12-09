@@ -4,11 +4,12 @@ functions.
 """
 
 import asyncio
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import bcrypt
 import jwt
-from passlib.context import CryptContext  # type: ignore
 from sqlalchemy.exc import NoResultFound
 
 from . import views
@@ -16,15 +17,51 @@ from .config import settings
 from .domain.model import SERVICE_TOKEN_JTI_MAX_LENGTH, Deployment, Service, ServiceToken, User
 from .service_layer.unit_of_work import AbstractUnitOfWork
 
-PWD_CONTEXT = CryptContext(schemes=[settings.password_hash_algorithm], deprecated="auto")
+# bcrypt only reads the first 72 bytes of a password. passlib, which made the
+# existing hashes, cut longer passwords to 72 bytes as well and refused
+# passwords with a NUL byte or longer than 4096 characters; keep all three.
+BCRYPT_MAX_PASSWORD_BYTES = 72
+MAX_PASSWORD_LENGTH = 4096
+# Modular crypt form: identifier, two-digit cost 04-31, 22 salt and 31 checksum characters.
+BCRYPT_HASH = re.compile(r"\$2[aby]\$(?:0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}")
 
 
-def get_password_hash(plain):
-    return PWD_CONTEXT.hash(plain)
+def _password_bytes(plain: str) -> bytes:
+    if not isinstance(plain, str):
+        raise TypeError("password must be a string")
+    if "\x00" in plain or len(plain) > MAX_PASSWORD_LENGTH:
+        raise ValueError("password refused")
+    return plain.encode("utf-8")[:BCRYPT_MAX_PASSWORD_BYTES]
 
 
-def verify_password(plain, hashed):
-    return PWD_CONTEXT.verify(plain, hashed)
+def get_password_hash(plain: str) -> str:
+    """Hash a password with bcrypt ($2b$) at the configured cost."""
+    salt = bcrypt.gensalt(rounds=settings.password_hash_rounds)
+    return bcrypt.hashpw(_password_bytes(plain), salt).decode("ascii")
+
+
+def verify_password(plain: str, hashed: str) -> bool:
+    """
+    Check a password against a bcrypt hash ($2a$, $2b$ or $2y$, as made by
+    passlib or by get_password_hash). Raise ValueError for a refused password
+    or an unusable hash; both are handled like a wrong password by callers.
+    """
+    password = _password_bytes(plain)
+    # Check the form first: bcrypt panics (not ValueError) on some malformed hashes.
+    if not isinstance(hashed, str) or not BCRYPT_HASH.fullmatch(hashed):
+        raise ValueError("unusable password hash")
+    return bcrypt.checkpw(password, hashed.encode("ascii"))
+
+
+_DUMMY_HASH: bytes | None = None
+
+
+def dummy_verify() -> None:
+    """Spend about as long as a real password check, without a real hash."""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = bcrypt.hashpw(b"dummy password", bcrypt.gensalt(rounds=settings.password_hash_rounds))
+    bcrypt.checkpw(b"not the dummy password", _DUMMY_HASH)
 
 
 class InvalidCredentials(ValueError):
@@ -65,7 +102,7 @@ async def authenticate_user(username: str, password: str, uow: AbstractUnitOfWor
         # Spend the same time as a real password check, so the response time
         # does not tell whether the user exists. (Only the first dummy check
         # of a process takes longer: it creates the hash to check against.)
-        await _password_work(PWD_CONTEXT.dummy_verify)
+        await _password_work(dummy_verify)
         raise
 
     # The hash is deliberately slow: check it in a worker thread, otherwise
@@ -79,7 +116,7 @@ async def authenticate_user(username: str, password: str, uow: AbstractUnitOfWor
         # work (bcrypt: a password with a NUL byte or longer than 4096
         # characters; an unusable stored hash). Spend the check anyway, so
         # such input cannot tell existing users from unknown ones either.
-        await _password_work(PWD_CONTEXT.dummy_verify)
+        await _password_work(dummy_verify)
         raise InvalidCredentials("invalid password") from None
     if not verified:
         raise InvalidCredentials("invalid password")
@@ -376,14 +413,3 @@ async def deployment_from_token(token: str, uow: AbstractUnitOfWork) -> Deployme
     async with uow as uow:
         deployment = await uow.deployments.get(deployment_id)
     return deployment
-
-
-async def config_from_token(token: str):
-    """
-    Turn a JWT token into a config dict.
-    """
-    payload = token_to_payload(token)
-    if payload.get("type") != "config":
-        raise InvalidCredentials("not a config token")
-
-    return payload

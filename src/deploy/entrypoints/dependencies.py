@@ -10,11 +10,11 @@ from sqlalchemy.exc import NoResultFound
 
 from ..auth import (
     InvalidCredentials,
-    config_from_token,
     deployment_from_token,
     service_from_token,
     user_from_token,
 )
+from ..config import settings
 from ..domain.model import Deployment, Service, User
 from .helper_models import Bus
 
@@ -60,8 +60,13 @@ async def get_current_active_deployment(
         raise credentials_exception() from None
 
 
-async def get_current_config(token: str = Depends(OAUTH2_SCHEME)):
-    try:
-        return await config_from_token(token)
-    except (InvalidCredentials, InvalidTokenError, NoResultFound):
-        raise credentials_exception() from None
+def is_admin(user: User) -> bool:
+    """Administrators are the users named in SERVICE_TOKEN_ADMIN_USERS."""
+    return user.name is not None and user.name in settings.service_token_admin_users
+
+
+def require_admin_user(user: User = Depends(get_current_active_user)) -> User:
+    """Refuse authenticated users who are not administrators with 403."""
+    if not is_admin(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This action requires an administrator")
+    return user

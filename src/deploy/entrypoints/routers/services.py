@@ -5,7 +5,7 @@ from sqlalchemy.exc import NoResultFound
 from ... import views
 from ...adapters.filesystem import ServiceConfigError
 from ...domain import commands, model
-from ..dependencies import get_current_active_user
+from ..dependencies import get_current_active_user, require_admin_user
 from ..helper_models import POSTGRES_INTEGER_MAX, Bus
 
 router = APIRouter(
@@ -34,11 +34,16 @@ async def get_services(bus: Bus = Depends()) -> list[Service]:
 
 @router.delete(
     "/{service_id}",
-    responses={409: {"description": "The service has a running deployment and was not deleted"}},
+    dependencies=[Depends(require_admin_user)],
+    responses={
+        403: {"description": "Deleting a service requires an administrator"},
+        409: {"description": "The service has a running deployment and was not deleted"},
+    },
 )
 async def delete_service(service_id: int, bus: Bus = Depends()) -> dict:
     """
     Delete a service together with its deployments and steps.
+    Requires membership in SERVICE_TOKEN_ADMIN_USERS (otherwise 403).
 
     A service with a running deployment is not deleted: the request is
     rejected with 409 Conflict and nothing changes.
@@ -87,7 +92,11 @@ class SyncResult(BaseModel):
 
 @router.post(
     "/sync",
-    responses={409: {"description": "Sync needs confirmation of the current deletion candidates"}},
+    dependencies=[Depends(require_admin_user)],
+    responses={
+        403: {"description": "Syncing services requires an administrator"},
+        409: {"description": "Sync needs confirmation of the current deletion candidates"},
+    },
 )
 async def sync_services(
     force: bool = Query(False, description="Delete services even if all or more than half of them would be removed"),
@@ -102,6 +111,7 @@ async def sync_services(
 ) -> SyncResult:
     """
     Sync services from filesytem to database.
+    Requires membership in SERVICE_TOKEN_ADMIN_USERS (otherwise 403).
 
     Services without a directory are deleted together with their deployments.
     A sync that would delete all services or more than half of them is refused

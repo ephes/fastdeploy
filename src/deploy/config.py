@@ -11,6 +11,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from .runner_limits import DEPLOYMENT_FINALIZATION_SECONDS
 
 ROOT_DIR = Path(__file__).resolve(strict=True).parent.parent.parent
+# HS256 needs a key of at least the hash length (RFC 7518, section 3.2).
+SECRET_KEY_MIN_BYTES = 32
 
 RestorePrefix = typing.Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*/$")]
 
@@ -81,8 +83,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(ROOT_DIR / ".env"), extra="ignore", hide_input_in_errors=True)
 
     app_name: str = "Small Deployment Frontend"
-    admin_email: str = "jochen-fastdeploy@wersdoerfer.de"
-    password_hash_algorithm: str = Field("bcrypt")
+    admin_email: str = "admin@example.invalid"
+    # Passwords are hashed with bcrypt; no other scheme is supported.
+    password_hash_algorithm: typing.Literal["bcrypt"] = "bcrypt"
+    # bcrypt cost factor for new hashes; existing hashes keep the cost they were made with.
+    password_hash_rounds: int = Field(12, ge=4, le=31)
     token_sign_algorithm: typing.Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = Field(30, ge=1, le=525600)
     deployment_access_token_expire_minutes: int = Field(480, ge=1, le=525600)
@@ -125,6 +130,7 @@ class Settings(BaseSettings):
     deployment_context_max_bytes: int = Field(64 * 1024, ge=2)
     database_url: str = "postgresql+asyncpg:///deploy"
     db_engine: typing.Any = None
+    # Signs every token: at least SECRET_KEY_MIN_BYTES bytes (UTF-8).
     secret_key: str = Field(...)
     path_for_deploy: str
     # Browser origins other than FastDeploy's own that may call the API with
@@ -138,7 +144,16 @@ class Settings(BaseSettings):
     api_url: str = Field("http://localhost:8000", alias="api_url")
     services_sync_path: str = Field("/services/sync/", alias="services_sync_path")
     repository: str = Field("sqlite", alias="repository")
-    sudo_user: str = Field("jochen", alias="sudo_user")
+    # Production sets SUDO_USER explicitly; the default is only a neutral placeholder.
+    sudo_user: str = Field("deploy", alias="sudo_user")
+
+    @field_validator("secret_key")
+    @classmethod
+    def long_secret_key(cls, value: str) -> str:
+        # Never quote the value: the message ends up in startup logs.
+        if len(value.encode("utf-8")) < SECRET_KEY_MIN_BYTES:
+            raise ValueError(f"SECRET_KEY must be at least {SECRET_KEY_MIN_BYTES} bytes long")
+        return value
 
     @field_validator("api_url")
     @classmethod

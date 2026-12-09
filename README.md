@@ -90,27 +90,29 @@ fastDeploy uses environment variables for configuration. Create a `.env` file in
 
 ```shell
 # Required
-SECRET_KEY=your-secret-key-here
+# Required, at least 32 bytes: set the output of `openssl rand -hex 32`
+SECRET_KEY=
 PATH_FOR_DEPLOY=/path/to/deploy
 DATABASE_URL=postgresql+asyncpg:///deploy
 
 # Deployment configuration
 DEPLOYMENT_MAX_RUNTIME_SECONDS=1800  # Deploy output/reporting and process exit; finite >0, <=86400 seconds
-SUDO_USER=deploy  # User to run deployment scripts as (default: jochen)
+SUDO_USER=deploy  # User to run deployment scripts as (default: deploy); set it explicitly
 DEPLOYMENT_ORPHAN_RECONCILE_DELAY_SECONDS=300  # Ignore very new deployments during orphan reconciliation
 
 # Service tokens
-SERVICE_TOKEN_ADMIN_USERS='["operator"]'  # Existing users allowed to issue/revoke tokens via API (default [])
+SERVICE_TOKEN_ADMIN_USERS='["operator"]'  # Existing users allowed to issue/revoke tokens, delete and sync services via API (default [])
 RESTORE_POLICIES='{"echoport-backup":{"bucket":"backups","prefixes":["archive/","work_app/"]}}'  # Default {} denies restores
 SERVICE_TOKEN_MAX_EXPIRE_DAYS=90  # Longest lifetime a service token can be issued with
 # LEGACY_SERVICE_TOKENS_ACCEPTED_UNTIL=2026-11-01T00:00:00+00:00  # Accept tokens without jti until then
 SERVICE_TOKEN_RETENTION_DAYS=30  # Delete expired/revoked token records older than this
 
 # Failed login limit on POST /token (429 at the limit; LOGIN_FAILURE_LIMIT=0 turns it off)
-LOGIN_FAILURE_LIMIT=10  # failed attempts per user name and client address inside the window
+LOGIN_FAILURE_LIMIT=10  # failed attempts per user name and client address (IPv6: /64) inside the window
 LOGIN_ADDRESS_FAILURE_LIMIT=50  # failed attempts per client address for any user names
 LOGIN_FAILURE_WINDOW_SECONDS=900
 LOGIN_MAX_CONCURRENT=4  # process-wide authentication work limit, 1–64; saturation returns 429
+PASSWORD_HASH_ROUNDS=12  # bcrypt cost for new password hashes, 4–31
 
 # Request limits
 WEBSOCKET_AUTH_TIMEOUT_SECONDS=10  # close a websocket connection that has not authenticated by then
@@ -155,8 +157,7 @@ Only one deployment per service runs at a time: `POST /deployments/` returns `40
 
 Service tokens are issued by configured administrators via `POST /service-token` or `python commands.py issueservicetoken --service S --user U --days N`, and can be revoked by those administrators via `DELETE /service-token/{jti}` or `python commands.py revokeservicetoken <jti>`. Tokens issued before revocation support (without `jti`) are rejected unless `LEGACY_SERVICE_TOKENS_ACCEPTED_UNTIL` is set; see the October 2026 cutover in [docs/auth.md](docs/auth.md#service-token). Records of tokens expired or revoked more than `SERVICE_TOKEN_RETENTION_DAYS` days ago are deleted on token issue or with `python commands.py purgeservicetokens`. See [docs/auth.md](docs/auth.md#service-token).
 
-Secret-bearing responses from `POST /token`, `POST /service-token`, `GET /services/` and
-`GET /deployed-services/` carry `Cache-Control: private, no-store` and `Vary: Authorization`
+Secret-bearing responses from `POST /token`, `POST /service-token` and `GET /services/` carry `Cache-Control: private, no-store` and `Vary: Authorization`
 (preserving CORS variation). Clients must fetch again with a valid credential instead of
 retaining these responses in an HTTP cache. See [authentication docs](docs/auth.md).
 
@@ -340,7 +341,7 @@ just docs-serve           # Available at http://localhost:8001
 # Build documentation from a fresh checkout with local test settings.
 # OpenAPI generation imports the app, which mounts frontend/dist.
 mkdir -p frontend/dist
-SECRET_KEY=docs-only PATH_FOR_DEPLOY="$PWD/services" uv run just docs-build  # Output in site/
+SECRET_KEY=docs-only-key-with-at-least-32-bytes PATH_FOR_DEPLOY="$PWD/services" uv run just docs-build  # Output in site/
 
 # Update OpenAPI schema
 just docs-openapi        # or: python commands.py docs --openapi

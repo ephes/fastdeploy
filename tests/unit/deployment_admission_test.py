@@ -17,7 +17,7 @@ def test_deployment_token_must_cover_runtime_and_finalization(minutes, runtime):
     with pytest.raises(ValidationError, match=r"deployment.*token"):
         Settings(
             _env_file=None,
-            secret_key="fixture-key",
+            secret_key="fixture-key-with-at-least-32-bytes",
             path_for_deploy="/tmp/fixture",
             deployment_access_token_expire_minutes=minutes,
             deployment_max_runtime_seconds=runtime,
@@ -29,7 +29,7 @@ def test_open_step_remains_active_through_runtime_and_finalization(monkeypatch):
     runtime, finalization = 1829, 2731
     configured = Settings(
         _env_file=None,
-        secret_key="fixture-key",
+        secret_key="fixture-key-with-at-least-32-bytes",
         path_for_deploy="/tmp/fixture",
         deployment_access_token_expire_minutes=76,
         deployment_max_runtime_seconds=runtime,
@@ -48,7 +48,7 @@ def test_open_step_remains_active_through_runtime_and_finalization(monkeypatch):
     with pytest.raises(ValidationError):
         Settings(
             _env_file=None,
-            secret_key="fixture-key",
+            secret_key="fixture-key-with-at-least-32-bytes",
             path_for_deploy="/tmp/fixture",
             deployment_access_token_expire_minutes=76,
             deployment_max_runtime_seconds=runtime + 0.001,

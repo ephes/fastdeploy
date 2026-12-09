@@ -14,13 +14,9 @@ async def test_interleaved_refusals_own_fresh_exception_and_headers():
             dependencies.get_current_active_user,
             dependencies.get_current_active_service,
             dependencies.get_current_active_deployment,
-            dependencies.get_current_config,
         ):
-            args = ("synthetic-invalid-token",)
-            if getter is not dependencies.get_current_config:
-                args += (SimpleNamespace(uow=object()),)
             with pytest.raises(HTTPException) as refused:
-                await getter(*args)
+                await getter("synthetic-invalid-token", SimpleNamespace(uow=object()))
             error = refused.value
             assert error.status_code == 401
             assert error.detail == "Could not validate credentials"

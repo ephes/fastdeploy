@@ -275,3 +275,37 @@ def test_out_of_order_pending_completion_survives_saturated_churn():
     throttle.record_success(first)
     assert throttle.retry_after("held", "held-address") is None
     assert len(throttle._attempts) <= 4
+
+
+def test_ipv6_addresses_of_one_64_prefix_share_a_budget():
+    throttle, _ = make()
+    fail(throttle, address="2001:db8:1:2::1")
+    fail(throttle, address="2001:db8:1:2:ffff:ffff:ffff:fffe")
+    fail(throttle, address="2001:DB8:1:2::abcd")
+    assert throttle.retry_after("user", "2001:db8:1:2::9") == 60
+    # the neighbouring /64 keeps its own budget
+    assert throttle.retry_after("user", "2001:db8:1:3::1") is None
+
+
+def test_ipv6_prefix_shares_the_address_budget_across_user_names():
+    throttle, _ = make()
+    for index in range(5):
+        fail(throttle, username=f"user{index}", address=f"2001:db8::{index + 1}")
+    assert throttle.retry_after("someone", "2001:db8::ffff") == 60
+
+
+def test_ipv4_addresses_stay_single_addresses():
+    throttle, _ = make()
+    fail(throttle, times=3, address="192.0.2.1")
+    assert throttle.retry_after("user", "192.0.2.1") == 60
+    assert throttle.retry_after("user", "192.0.2.2") is None
+    # an IPv4-mapped IPv6 address is the same IPv4 client, not a /64
+    assert throttle.retry_after("user", "::ffff:192.0.2.1") == 60
+    assert throttle.retry_after("user", "::ffff:192.0.2.2") is None
+
+
+def test_non_ip_client_names_are_kept_as_they_are():
+    throttle, _ = make()
+    fail(throttle, times=3, address="testclient")
+    assert throttle.retry_after("user", "testclient") == 60
+    assert throttle.retry_after("user", "unknown") is None

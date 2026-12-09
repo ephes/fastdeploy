@@ -15,6 +15,13 @@ from deploy.config import Settings, settings
 from deploy.entrypoints import dependencies
 
 FIXTURES = json.loads((Path(__file__).parents[1] / "fixtures/python_jose_tokens.json").read_text())
+# The fixtures predate the 32-byte minimum for SECRET_KEY; verify them with the key they were signed with.
+FIXTURE_SECRET_KEY = "test-secret-key"
+
+
+@pytest.fixture(autouse=True)
+def fixture_secret_key(monkeypatch):
+    monkeypatch.setattr(settings, "secret_key", FIXTURE_SECRET_KEY)
 
 
 @pytest.mark.parametrize("name", ["user", "service", "legacy", "deployment", "config", "no_exp"])
@@ -46,13 +53,11 @@ def invalid_token(name):
         dependencies.get_current_active_user,
         dependencies.get_current_active_service,
         dependencies.get_current_active_deployment,
-        dependencies.get_current_config,
     ],
 )
 async def test_http_error_mapping(name, getter, in_memory_uow):
-    kwargs = {} if getter is dependencies.get_current_config else {"bus": SimpleNamespace(uow=in_memory_uow)}
     with pytest.raises(HTTPException) as exc:
-        await getter(token=invalid_token(name), **kwargs)
+        await getter(token=invalid_token(name), bus=SimpleNamespace(uow=in_memory_uow))
     assert exc.value.status_code == 401
     assert exc.value.detail == "Could not validate credentials"
     assert exc.value.headers == {"WWW-Authenticate": "Bearer"}
@@ -110,7 +115,11 @@ def test_access_token_issuance_expiry(
 @pytest.mark.parametrize("algorithm", ["none", "RS256", "bogus"])
 def test_algorithm_configuration_rejects_unsupported_values(algorithm):
     with pytest.raises(ValidationError):
-        Settings(secret_key="test-secret-key", path_for_deploy="/tmp/deploy", token_sign_algorithm=algorithm)
+        Settings(
+            secret_key="test-secret-key-with-at-least-32-bytes",
+            path_for_deploy="/tmp/deploy",
+            token_sign_algorithm=algorithm,
+        )
 
 
 @pytest.mark.asyncio

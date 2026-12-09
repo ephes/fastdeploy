@@ -55,7 +55,7 @@ async def test_token_backend_errors_are_not_credentials(getter, name, monkeypatc
 
 async def test_missing_user_costs_dummy_check_but_backend_failure_does_not(monkeypatch):
     dummy = []
-    monkeypatch.setattr(auth.PWD_CONTEXT, "dummy_verify", lambda: dummy.append(1))
+    monkeypatch.setattr(auth, "dummy_verify", lambda: dummy.append(1))
     lookup = AsyncMock(side_effect=NoResultFound())
     monkeypatch.setattr(auth.views, "get_user_by_name", lookup)
     with pytest.raises(NoResultFound):

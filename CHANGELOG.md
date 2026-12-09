@@ -2,6 +2,18 @@ Unreleased
 ==========
 
 ### Breaking
+- `SECRET_KEY` must be at least 32 bytes (UTF-8). A shorter key stops startup with an error that
+  does not include the value; rotate a short key before upgrading (all issued tokens become invalid).
+- `GET /deployed-services/` and the `config` token type are removed. No component ever issued
+  config tokens; a validly signed one is now refused everywhere (401) and the old path answers 404.
+- `DELETE /services/{id}` and `POST /services/sync` require an administrator
+  (`SERVICE_TOKEN_ADMIN_USERS`), like service-token issuance; other users get 403. The web
+  interface's delete and sync buttons only work for administrators.
+- Neutral defaults: `SUDO_USER` defaults to `deploy` (was a personal user name) and `ADMIN_EMAIL`
+  to `admin@example.invalid`. Installations relying on the old `SUDO_USER` default must set it;
+  the ops-control deployment already sets it explicitly.
+- `PASSWORD_HASH_ALGORITHM` accepts only `bcrypt` (its default). New `PASSWORD_HASH_ROUNDS`
+  (default 12, 4–31) sets the bcrypt cost of new hashes.
 - CORS is off by default: `ORIGINS` now defaults to an empty list instead of
   `http://localhost`, `http://localhost:5173` and the old staging origin. The web interface
   served by FastDeploy itself is same-origin and unaffected. Local development with the Vite
@@ -19,10 +31,17 @@ Unreleased
 - `GET /livez` (and `HEAD`) is a liveness probe that answers `200` without login,
   database access or configuration values. `/docs` keeps working for the existing health
   checks; the switch order for consumers is in `docs/deployment.md`.
-- Opt-in cursor pagination for `GET /deployed-services/` with `limit` and `before_id`.
-  Requests without either parameter continue to return the full JSON array.
 
 ### Changed
+- Password hashing calls `bcrypt` directly instead of the unmaintained passlib. Existing
+  `$2a$`/`$2b$`/`$2y$` hashes keep verifying; passwords still count up to 72 bytes, and NUL
+  characters or more than 4096 characters are still refused. A malformed stored hash is refused
+  like a wrong password instead of reaching bcrypt.
+- The failed-login limit counts IPv6 clients by their /64 prefix, so one host cannot spread
+  attempts over the addresses of its prefix. IPv4 (also IPv4-mapped) clients stay single addresses.
+- Notebook outputs are cleared, a JWT and hard-coded secrets in notebook code cells are replaced by
+  placeholders, and a test refuses notebooks with outputs or JWT-like strings. Git history is
+  unchanged.
 - The rule for choosing the last successful deployment as the plan for the next one is a
   domain predicate (`Deployment.succeeded_with`, `Deployment.plan_rank`) used by the in-memory
   repository; one shared case table holds it, the in-memory repository, SQLite and PostgreSQL
@@ -423,6 +442,8 @@ Unreleased
   environment and interactive credentials without exposing passwords or hashes.
 
 ### Security
+- Update the development-only filelock 4.2.10 → 4.4.1 (GHSA-22wc-j8c9-7gxg and related) and
+  nbconvert 7.17.1 → 7.17.2 (GHSA-pjvx-prjx-h659); uv constraints keep these floors.
 - Update the development-only `mistune` dependency (via `nbconvert`) from 3.3.3 to 3.4.0 to
   resolve CVE-2026-97698 and CVE-2026-97699. No runtime change or deployment required.
 - Admit websocket client frames before JSON decoding: only text frames of at most 8 KiB

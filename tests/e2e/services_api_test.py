@@ -5,9 +5,41 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.orm.exc import NoResultFound
 
+from deploy.config import settings
 from deploy.domain import commands, model
+from deploy.service_layer.messagebus import MessageBus
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture(autouse=True)
+def user_is_admin(monkeypatch):
+    """Delete and sync need an administrator; the fixture user is one unless a test says otherwise."""
+    monkeypatch.setattr(settings, "service_token_admin_users", ["user"])
+
+
+@pytest.mark.db("in_memory")
+async def test_delete_and_sync_need_an_administrator(app, uow, service_in_db, valid_access_token_in_db, monkeypatch):
+    # Routes build their own Bus from the app's bus, so spy on the class every route bus dispatches through.
+    handle = AsyncMock(return_value=None)
+    monkeypatch.setattr(MessageBus, "handle", handle)
+    monkeypatch.setattr(settings, "service_token_admin_users", ["someone-else"])
+    headers = {"authorization": f"Bearer {valid_access_token_in_db}"}
+    delete_path = app.url_path_for("delete_service", service_id=service_in_db.id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        delete = await client.delete(delete_path, headers=headers)
+        sync = await client.post(app.url_path_for("sync_services"), headers=headers)
+        listing = await client.get(app.url_path_for("get_services"), headers=headers)
+        assert (delete.status_code, sync.status_code, listing.status_code) == (403, 403, 200)
+        assert delete.json() == sync.json() == {"detail": "This action requires an administrator"}
+        handle.assert_not_called()
+
+        # the spy sees the dispatch once the same user is an administrator
+        monkeypatch.setattr(settings, "service_token_admin_users", ["user"])
+        assert (await client.delete(delete_path, headers=headers)).status_code == 200
+    assert [type(call.args[0]) for call in handle.call_args_list] == [commands.DeleteService]
+    async with uow:
+        assert (await uow.services.get(service_in_db.id)).name == service_in_db.name
 
 
 async def test_get_services_without_authentication(app):

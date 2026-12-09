@@ -49,7 +49,9 @@ the slot without counting a password failure.
 **Failed login limit**: `POST /token` answers `429` with a `Retry-After` header once a user name had
 `LOGIN_FAILURE_LIMIT` (default 10) failed attempts from one client address, or one client address had
 `LOGIN_ADDRESS_FAILURE_LIMIT` (default 50) failed attempts for any user names, inside
-`LOGIN_FAILURE_WINDOW_SECONDS` (default 900). Pending password checks count while they run. A failed
+`LOGIN_FAILURE_WINDOW_SECONDS` (default 900). An IPv4 client is counted by its address, an IPv6 client by
+its /64 prefix (one host usually controls the whole prefix); IPv4-mapped IPv6 addresses count as the
+IPv4 address. Pending password checks count while they run. A failed
 attempt counts for a full window from the time its outcome is recorded. A successful login clears the
 count for that user name and address; `LOGIN_FAILURE_LIMIT=0` turns the limit off. The counts are kept
 in memory by the API process (a restart clears them; with several worker processes each one counts on
@@ -57,14 +59,23 @@ its own). The client address is the one the ASGI server reports: behind a revers
 trust the proxy's forwarded headers
 (its default for a proxy on `127.0.0.1`, see `--forwarded-allow-ips`), otherwise every client shares the
 proxy's address and the per-address limit applies to all of them together. The password hash check runs
-in a worker thread and is also spent on unknown user names, so a login attempt neither blocks the API
-nor reveals by its duration whether a user exists.
+in a worker thread and is also spent on unknown user names, so a login attempt does not block the API,
+and a failed login takes about as long for an unknown user name as for an existing one. The match is
+approximate: the first dummy check of a process also creates the hash it checks against, and it
+holds only while the stored hashes have the cost `PASSWORD_HASH_ROUNDS` sets (default 12, the cost
+passlib used).
+
+**Password hashes** are bcrypt (`$2b$`, cost `PASSWORD_HASH_ROUNDS`, default 12), made and checked
+with the `bcrypt` package directly. Hashes made by earlier releases through passlib (`$2a$`, `$2b$`,
+`$2y$`) keep verifying unchanged; like passlib, only the first 72 bytes of a password count, and
+passwords containing a NUL character or longer than 4096 characters are refused.
+`PASSWORD_HASH_ALGORITHM` accepts only `bcrypt`.
 
 **Permitted Operations**:
 - View and manage services
 - View deployment history
-- Generate and revoke service tokens only if listed in `SERVICE_TOKEN_ADMIN_USERS`
-- Synchronize services from filesystem
+- Generate and revoke service tokens, delete services and synchronize services from the
+  filesystem only if listed in `SERVICE_TOKEN_ADMIN_USERS` (otherwise 403)
 
 ### Service Token
 
@@ -81,7 +92,8 @@ issuance rules (**422** if refused). A refused request creates no token record.
 
 FastDeploy has no stored admin/staff role. `SERVICE_TOKEN_ADMIN_USERS` is an explicit JSON list of
 existing user names (for example `SERVICE_TOKEN_ADMIN_USERS='["operator"]'`). It defaults to `[]`:
-all logged-in users receive 403 on issuance until an operator configures an administrator.
+all logged-in users receive 403 on issuance, service deletion and service sync until an operator
+configures an administrator.
 The check uses the authenticated database user, not claims supplied by the client. The web UI
 obtains a service token when starting a run, so non-admin users can still log in and view history
 but cannot start new runs through the UI. The services list shows the issuance error and sends
@@ -162,23 +174,17 @@ without a `jti`. See the [FastDeploy deployment guide](deployment.md#installing-
 **Usage**: Written as `access_token` to the deployment's config file (mode `0640`), which the deploy
 task reads and passes to the deploy script with `--config`; it is not passed in an environment variable
 
-### Config Token
+### Config tokens (removed)
 
-**Purpose**: Enable service discovery for deployed services
-
-**Use Cases**: Services like logging, monitoring, or backup systems that need to discover and interact with other deployed services
-
-**Payload Structure**:
-```json
-{"type": "config", "<custom_fields>", "exp": "<expiration>"}
-```
-
-**Permitted Operations**:
-- Query list of deployed services and their configurations
+Earlier releases accepted signed tokens of type `config` for `GET /deployed-services/`. Nothing
+ever issued them, and the endpoint is gone: such a token is refused (401) everywhere, and the old
+path answers 404.
 
 ## Security Considerations
 
-- All API endpoints except `/token` require authentication
+- All API endpoints except `/token`, `/livez` and `/frontend-config` require authentication
+- `SECRET_KEY` signs every token and must be at least 32 bytes (UTF-8); a shorter key stops
+  startup with an error that does not include the value
 - Invalid or expired tokens result in HTTP 401 Unauthorized
 - Token validation includes signature verification and expiration checking
 - Tokens should be transmitted over HTTPS in production
@@ -194,13 +200,13 @@ legacy grace deadline remain unchanged.
 
 ## Response privacy
 
-`POST /token`, `POST /service-token`, `GET /services/` and `GET /deployed-services/`
+`POST /token`, `POST /service-token` and `GET /services/`
 return `Cache-Control: private, no-store` and `Vary: Authorization`, including authentication
 and validation errors. Existing `Vary` values (such as CORS `Origin`) are preserved. Browsers
 and proxies must not store these credential/configuration responses; fetch them again with
 current authorization. This does not change credential roles: service reads require a user
-token, deployed configurations require a config token, and service-token issuance requires
-an allowlisted user. Service and deployment tokens cannot read either configuration list.
+token, and service-token issuance requires an allowlisted user. Service and deployment tokens
+cannot read the service list.
 
 ## Restore input policy
 
