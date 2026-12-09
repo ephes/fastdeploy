@@ -61,7 +61,7 @@ just dev            # Start all services
 - `just docs-clean` - Clean documentation build
 
 ### Deployment
-- FastDeploy is deployed from ops-control: `just deploy-one fastdeploy` there.
+Run `just deploy-one fastdeploy` in the ops-control checkout to install or update the application. See the [FastDeploy deployment guide](deployment.md#installing-fastdeploy).
 
 ### Utilities
 - `just status` - Show project and service status
@@ -174,7 +174,7 @@ uv run python commands.py upgrade-history-indexes
 
 ## createuser
 
-Creates a new user in the system. Username and password can be set via environment variables (useful for automation with Ansible) or interactively via the command line.
+Creates a FastDeploy user interactively or from environment variables.
 
 Set both `INITIAL_USER_NAME` and `INITIAL_PASSWORD_HASH` to supply an existing
 password hash without prompting. Otherwise the command prompts for a username
@@ -182,9 +182,11 @@ and a hidden password, then hashes the password before creating the user.
 Successful creation exits with status 0. Failed creation prints a diagnostic
 and exits with status 1 so automation can detect the failure.
 If the username already exists, the command reports that and exits with status 0
-without changing its password. The bundled Ansible bootstrap tasks can therefore
-run again. Other automation that previously relied on all creation errors
-returning success must now handle status 1.
+and preserves the stored password. During deployment, the ops-deploy pyinfra
+service checks which users exist. With `create_initial_user` enabled (the default),
+it invokes `commands.py createuser` for a missing initial user, supplying the
+configured username and password hash through standard input to a wrapper that
+sets the two environment variables.
 
 ```shell
 # Using just (recommended)

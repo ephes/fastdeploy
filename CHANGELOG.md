@@ -10,6 +10,9 @@ Unreleased
   Requests without either parameter continue to return the full JSON array.
 
 ### Changed
+- Point the operator guides to the ops-control recipe for installing FastDeploy and
+  document how its pyinfra service initializes users and configures legacy token expiry.
+  Clarify how registered jobs can continue to run Ansible playbooks.
 - Remove the unused Ansible self-deployment: everything under `ansible/` except
   the runner callback `ansible/callback_plugins/json_cb.py`, the
   `deploy-staging`/`deploy-production`/`deploy-macmini` recipes, the

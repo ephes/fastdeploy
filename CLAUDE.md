@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-fastDeploy is a deployment automation platform that enables both technical and non-technical users to deploy web applications via API or web interface. It provides real-time deployment monitoring through WebSockets and manages infrastructure using Ansible playbooks.
+fastDeploy is a deployment automation platform that enables both technical and non-technical users to deploy web applications via API or web interface. It provides real-time deployment monitoring through WebSockets for registered service scripts, including Ansible jobs.
 
 ### Architecture
 - **Backend**: FastAPI with async PostgreSQL (asyncpg/SQLAlchemy) - uses src layout (src/deploy/)
@@ -11,7 +11,7 @@ fastDeploy is a deployment automation platform that enables both technical and n
 - **Testing**: pytest (Python), Vitest (TypeScript/Vue)
 - **Build Backend**: UV build backend for modern Python packaging
 - **Process Management**: Currently migrating from Honcho to justfile
-- **Infrastructure**: Ansible playbooks for Linux host deployments
+- **Application installation**: Run `just deploy-one fastdeploy` from ops-control. See the [deployment guide](docs/deployment.md#installing-fastdeploy).
 
 ## Development Workflow
 

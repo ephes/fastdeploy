@@ -1,6 +1,8 @@
 # fastDeploy
 
-A deployment automation platform that enables both technical and non-technical users to deploy web applications via API or web interface. Features real-time deployment monitoring through WebSockets and manages infrastructure using Ansible playbooks.
+A deployment automation platform that enables both technical and non-technical users to deploy web applications via API or web interface. Registered services can run scripts or Ansible playbooks and report progress over WebSockets.
+
+To install or update FastDeploy itself, run `just deploy-one fastdeploy` from the ops-control checkout. It applies the pyinfra service defined in ops-deploy. See the [FastDeploy deployment guide](docs/deployment.md#installing-fastdeploy).
 
 ## 📚 Full Documentation
 
@@ -14,6 +16,8 @@ A deployment automation platform that enables both technical and non-technical u
 - uv (for Python package management)
 
 ## Quick Start
+
+Run these commands in the FastDeploy checkout for local development.
 
 ```shell
 # Install dependencies
@@ -141,7 +145,7 @@ the private config early. Unconfirmed cleanup is a failure; see [runner lifetime
 
 Only one deployment per service runs at a time: `POST /deployments/` returns `409 Conflict` (naming the running deployment id) while the service has an active deployment. Start admission also returns `409 Conflict` when it finds more than 50 orphan candidates. Read deployment history to reconcile the backlog in batches before retrying. See [docs/endpoints.md](docs/endpoints.md#post-deployments).
 
-Service tokens are issued by configured administrators via `POST /service-token` or `python commands.py issueservicetoken --service S --user U --days N`, and can be revoked by those administrators via `DELETE /service-token/{jti}` or `python commands.py revokeservicetoken <jti>`. Tokens issued before revocation support (without `jti`) are rejected unless `LEGACY_SERVICE_TOKENS_ACCEPTED_UNTIL` is set; see the cutover steps in [docs/auth.md](docs/auth.md#service-token). Records of tokens expired or revoked more than `SERVICE_TOKEN_RETENTION_DAYS` days ago are deleted on token issue or with `python commands.py purgeservicetokens`. See [docs/auth.md](docs/auth.md#service-token).
+Service tokens are issued by configured administrators via `POST /service-token` or `python commands.py issueservicetoken --service S --user U --days N`, and can be revoked by those administrators via `DELETE /service-token/{jti}` or `python commands.py revokeservicetoken <jti>`. Tokens issued before revocation support (without `jti`) are rejected unless `LEGACY_SERVICE_TOKENS_ACCEPTED_UNTIL` is set; see the October 2026 cutover in [docs/auth.md](docs/auth.md#service-token). Records of tokens expired or revoked more than `SERVICE_TOKEN_RETENTION_DAYS` days ago are deleted on token issue or with `python commands.py purgeservicetokens`. See [docs/auth.md](docs/auth.md#service-token).
 
 Secret-bearing responses from `POST /token`, `POST /service-token`, `GET /services/` and
 `GET /deployed-services/` carry `Cache-Control: private, no-store` and `Vary: Authorization`
@@ -276,19 +280,17 @@ websocket changes and session/generation ownership remain authoritative. See
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every branch push, on pull requests and on demand. It runs
+`.github/workflows/ci.yml` is an on-demand workflow. It runs
 `just lint`, `just typecheck` and `just test-python` against a `postgres:17` service container,
-and in `frontend/` `npm ci`, `npm test` (Vitest) and `npm run build` (vue-tsc and Vite). The
-workflow has read-only permissions, uses no secrets and does not deploy; deploys go through the
-Ansible playbooks.
+and in `frontend/` `npm ci`, `npm test` (Vitest) and `npm run build` (vue-tsc and Vite). Playwright checks the login flow in Chromium.
+To deploy the application, run `just deploy-one fastdeploy` in ops-control as described in the [FastDeploy deployment guide](docs/deployment.md#installing-fastdeploy).
 
 ### Dependency advisory checks
 
 Run `python scripts/audit_python.py` with a current Python 3.11 patch release (at least 3.11.5) and 3.14
 (the deployed version), and in `frontend/` run `npm audit --package-lock-only`. The Python
 command first exports all groups and extras from the frozen lock, then runs pip-audit 2.10.1
-for that interpreter. An export or audit failure is fatal; temporary files are removed. CI runs
-independent read-only Python and npm audit jobs on every push and on a weekly Monday schedule.
+for that interpreter. An export or audit failure is fatal; temporary files are removed. The on-demand workflow runs both audits.
 No advisories are ignored. See [dependency security](docs/dependency-security.md).
 
 ### Code quality
@@ -316,8 +318,10 @@ This project uses [mkdocs.org](https://www.mkdocs.org) with [material theme](htt
 # Serve documentation locally
 just docs-serve           # Available at http://localhost:8001
 
-# Build documentation
-just docs-build          # Output in site/
+# Build documentation from a fresh checkout with local test settings.
+# OpenAPI generation imports the app, which mounts frontend/dist.
+mkdir -p frontend/dist
+SECRET_KEY=docs-only PATH_FOR_DEPLOY="$PWD/services" uv run just docs-build  # Output in site/
 
 # Update OpenAPI schema
 just docs-openapi        # or: python commands.py docs --openapi
@@ -348,9 +352,10 @@ fastdeploy/
 │   ├── unit/          # Unit tests
 │   ├── integration/   # Integration tests
 │   └── e2e/           # End-to-end API tests
-├── services/          # Service definitions and Ansible playbooks
+├── services/          # Local service inventory
+├── services_development/ # Example jobs, including Ansible playbooks
 ├── docs/              # MkDocs documentation
-└── ansible/           # json_cb.py runner callback (deploys: ops-control)
+└── ansible/           # JSON progress callback for Ansible service jobs
 ```
 
 ## Testing
@@ -386,7 +391,7 @@ For help: `just help`
 - **Testing**: pytest (Python), Vitest (JavaScript/TypeScript)
 - **Documentation**: MkDocs with Material theme
 - **Code Quality**: ruff (linting/formatting), mypy (type checking), pre-commit hooks
-- **Deployment**: Ansible playbooks for Linux hosts
+- **FastDeploy installation**: ops-control runs the pyinfra service defined in ops-deploy
 - **Real-time**: WebSockets for deployment monitoring
 
 Service sync reads UTF-8 JSON configs and YAML playbooks only from regular files,

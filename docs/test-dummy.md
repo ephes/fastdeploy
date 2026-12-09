@@ -1,38 +1,9 @@
 # Test Dummy Service
 
-The test_dummy service is a complete example service that demonstrates FastDeploy service registration and deployment patterns. It serves as both a testing tool and a template for building other services.
-
-## Overview
-
-The test_dummy service provides:
-- **Working example** of FastDeploy service registration
-- **Template code** for building deployment scripts
-- **Testing capabilities** for FastDeploy functionality
-- **Documentation** through working implementation
-
-## Features
-
-✅ **Real-time Progress Tracking**: JSON status output for FastDeploy UI
-✅ **Proper Configuration Handling**: Parses FastDeploy's config structure
-✅ **Realistic Deployment Simulation**: Multiple steps with timing
-✅ **Error Handling**: Graceful handling of exceptions
-✅ **From-scratch Compatible**: Works when redeploying entire infrastructure
-✅ **Unified Commands**: Integrates with `just register-one` pattern
-
-## Registration
-
-The test_dummy service is registered using the `fastdeploy_register_service` role:
-
-```bash
-# Register the service with FastDeploy
-just register-one test-dummy
-```
-
-This creates:
-- Service configuration in FastDeploy UI
-- Deployment script with proper security isolation
-- Sudoers rules for cross-user execution
-- Service metadata in `/home/fastdeploy/site/services/test_dummy/`
+ops-control retired the `test_dummy` registration on 2026-11-05. The examples below
+illustrate how a service script reads its configuration and reports progress.
+For supported jobs, see [service registration](deployment.md#service-registration)
+and the [controller's retirement note](https://github.com/ephes/ops-control/blob/main/docs/FASTDEPLOY_PRIVILEGES.md#what-fastdeploy-is-used-for).
 
 ## Deployment Script
 
@@ -110,7 +81,7 @@ except Exception as e:
 
 ### Manual Testing
 
-Test the deployment using the FastDeploy test script:
+On a development instance where you have registered the example as `test_dummy`, run:
 
 ```bash
 cd /path/to/fastdeploy
@@ -150,39 +121,17 @@ The test should show progress like this:
 ✅ Deployment SUCCEEDED
 ```
 
-## Using as Template
+## Adapting the example
 
-To create a new service based on test_dummy:
-
-1. **Copy the registration playbook**:
-   ```bash
-   cp playbooks/register-test-dummy.yml playbooks/register-myservice.yml
-   ```
-
-2. **Update service details**:
-   ```yaml
-   vars:
-     fd_service_name: "myservice"
-     fd_service_description: "My service description"
-   ```
-
-3. **Customize the deployment script**:
-   - Replace the `fd_runner_content` with your deployment logic
-   - Keep the same JSON output format
-   - Maintain proper error handling
-   - Use realistic step names for your deployment
-
-4. **Register and test**:
-   ```bash
-   just register-one myservice
-   ./scripts/test_deployment.py --service myservice
-   ```
+Choose step names for your job, emit a JSON record on each state change and
+return a nonzero exit code when a step fails. Point the service's `deploy_script`
+at the executable. See [deployment script requirements](deployment.md#deployment-script-requirements).
 
 ## Architecture Integration
 
 ### File Locations
 
-After registration, test_dummy creates this structure:
+The retired registration used this layout:
 
 ```
 /home/fastdeploy/site/services/test_dummy/
@@ -204,9 +153,9 @@ The test_dummy service follows FastDeploy's security model:
 3. **Uses sudo** to execute script as `deploy` user
 4. **Deploy user** runs script with restricted permissions
 
-### From-Scratch Compatibility
+### Historical registration layout
 
-The service works correctly when redeploying infrastructure from scratch because:
+The former registration kept two copies of the script in sync:
 
 1. **Scripts deployed to both locations**:
    - Source: `/home/deploy/runners/test_dummy/deploy.py`
@@ -218,7 +167,7 @@ The service works correctly when redeploying infrastructure from scratch because
 
 ## Configuration Options
 
-The test_dummy registration supports these configuration options:
+The former Ansible role used these configuration options:
 
 ```yaml
 vars:
@@ -278,20 +227,3 @@ cat /etc/sudoers.d/fastdeploy_test_dummy
 # View FastDeploy logs
 journalctl -u fastdeploy -f
 ```
-
-## Integration with ops-control
-
-The test_dummy service integrates seamlessly with the ops-control workflow:
-
-```bash
-# Register (one command)
-just register-one test-dummy
-
-# Deploy via FastDeploy UI
-# Navigate to https://your-fastdeploy-instance/
-
-# Test deployment programmatically
-./scripts/test_deployment.py --service test_dummy
-```
-
-The service demonstrates the complete FastDeploy integration pattern that other services can follow for consistent, reliable deployments.
