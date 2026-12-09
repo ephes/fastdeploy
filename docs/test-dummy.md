@@ -146,7 +146,7 @@ The retired registration used this layout:
 
 ### Security Model
 
-The test_dummy service follows FastDeploy's security model:
+The retired test_dummy registration followed FastDeploy's security model at that time:
 
 1. **FastDeploy** (fastdeploy user) receives web requests
 2. **Creates secure config** in `/var/tmp/` with deployment parameters
@@ -191,39 +191,6 @@ vars:
 
 ## Troubleshooting
 
-### Common Issues
-
-1. **Service not found in UI**
-   - Check registration completed successfully
-   - Run `python commands.py syncservices` in FastDeploy directory
-   - Verify `/home/fastdeploy/site/services/test_dummy/config.json` exists
-
-2. **Deployment hangs or fails**
-   - Check deploy user permissions
-   - Verify sudoers rule exists: `/etc/sudoers.d/fastdeploy_test_dummy`
-   - Check systemd service hardening settings (NoNewPrivileges, PrivateTmp)
-
-3. **Permission denied errors**
-   - Ensure config files have 0o640 permissions
-   - Check deploy user can read config files
-   - Verify FastDeploy user can write to `/var/tmp/`
-
-4. **KeyError: 'service_name'**
-   - This is the old error pattern - test_dummy now correctly extracts service name from `deploy_script` field
-   - If you see this, the deployment script wasn't updated properly
-
-### Debug Commands
-
-```bash
-# Check service registration
-ls -la /home/fastdeploy/site/services/test_dummy/
-
-# Test script manually
-sudo -u deploy /home/deploy/runners/test_dummy/deploy.py --config /tmp/test_config.json
-
-# Check sudoers rule
-cat /etc/sudoers.d/fastdeploy_test_dummy
-
-# View FastDeploy logs
-journalctl -u fastdeploy -f
-```
+The paths and sudoers file named above belonged to the retired registration and no longer
+exist on the controller. For a job registered today, follow the
+[deployment troubleshooting guide](deployment.md#troubleshooting).
