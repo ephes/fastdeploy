@@ -2,12 +2,22 @@
 
 This document explains how FastDeploy itself is deployed and how services are registered with it.
 
-## FastDeploy Self-Deployment
+<a id="fastdeploy-self-deployment"></a>
 
-FastDeploy is deployed by ops-control with pyinfra: `just deploy-one fastdeploy`
-there (service `fastdeploy` in ops-control's `services-metadata.yml`, deploy
-code in ops-deploy). ops-control's documentation covers the deploy, its
-settings and the backup.
+## Installing FastDeploy
+
+Install or update the FastDeploy application from the ops-control checkout:
+
+```sh
+just deploy-one fastdeploy
+```
+
+The [ops-control deployment instructions](https://github.com/ephes/ops-control#pattern-1-deploy-application-services)
+describe the controller recipe. ops-control selects the `fastdeploy` entry in
+[`services-metadata.yml`](https://github.com/ephes/ops-control/blob/main/services-metadata.yml)
+and supplies the [service configuration](https://github.com/ephes/ops-control/blob/main/pyinfra_support/services.py).
+The [pyinfra service in ops-deploy](https://github.com/ephes/ops-deploy/blob/main/src/ops_deploy/services/fastdeploy/deploy.py)
+installs the application, renders its environment and initializes the user account.
 
 The Ansible self-deployment that used to live under `ansible/` (playbooks,
 templates, inventory, the `deploy-staging`/`deploy-production`/`deploy-macmini`
@@ -163,59 +173,20 @@ has the deploy task's side of it.
 
 ## Service Registration
 
-Services are registered with FastDeploy using the `fastdeploy_register_service` role.
+Registration makes a job available through the running FastDeploy API and web UI.
+For example, to register the FastDeploy **backup job**, run this in ops-control:
 
-### Registration Process
-
-1. **Create Registration Playbook**
-
-Create `playbooks/register-<service>.yml` in ops-control:
-
-```yaml
----
-- name: Register service with FastDeploy
-  hosts: macmini
-  become: true
-  tasks:
-    - name: Register service
-      include_role:
-        name: local.ops_library.fastdeploy_register_service
-      vars:
-        fd_service_name: "myservice"
-        fd_service_description: "My service description"
-        fd_fastdeploy_root: "/home/fastdeploy/site"
-        fd_runner_content: |
-          #!/usr/bin/env python3
-          # Custom deployment script here
+```sh
+just register-one fastdeploy-backup
 ```
 
-2. **Register the Service**
+ops-control routes each supported name to its pyinfra runner definition. The job's
+`config.json` identifies its executable. For the maintained backup runners, the
+controller installs a root-owned executable and a sudoers rule for that path.
+See the [controller registration recipes](https://github.com/ephes/ops-control/blob/main/justfiles/register.just)
+and [runner layout and permissions](https://github.com/ephes/ops-control/blob/main/docs/FASTDEPLOY_PRIVILEGES.md).
 
-```bash
-just register-one myservice
-```
-
-### Registration Components
-
-The registration process creates:
-
-#### Service Directory Structure
-```
-/home/fastdeploy/site/services/myservice/
-├── config.json          # Service metadata for FastDeploy UI
-└── deploy.py            # Deployment script (FastDeploy calls this)
-
-/home/deploy/runners/myservice/
-└── deploy.py            # Source deployment script
-```
-
-#### Security Configuration
-- Deploy user creation with restricted permissions
-- Sudoers rules for cross-user execution (`fastdeploy` → `deploy`)
-- SOPS age keys for secrets decryption
-- Proper file permissions and ownership
-
-#### Service Configuration
+### Service Configuration
 Service definitions are admitted before any synchronization writes or events.
 JSON configs and YAML playbooks reject repeated mapping keys at any depth and more
 than one `<<` merge key per mapping; diagnostics do not include configuration
@@ -349,26 +320,12 @@ no playbooks or host connections are involved.
 
 ## Security Model
 
-FastDeploy uses a multi-user security model:
-
-```
-Web Request → FastDeploy (fastdeploy user)
-    ↓
-    Creates secure config in /var/tmp/
-    ↓
-    sudo → deploy.py (deploy user)
-    ↓
-    - Clones ops-control
-    - Runs ansible-playbook
-    - Has access to SOPS keys
-```
-
-Key security features:
-- **User isolation**: FastDeploy runs as `fastdeploy`, deployments as `deploy`
-- **Sudo restrictions**: Specific sudoers rules per service
-- **Config security**: [Temporary config ownership and descriptor validation](#temporary-configuration-ownership)
-- **Secrets management**: SOPS-encrypted secrets, keys only readable by deploy user
-- **No network privileges**: Deploy user cannot make outbound connections
+FastDeploy receives the web request as the application user, creates a private
+configuration file and uses sudo to launch the job's registered executable as
+the configured runner user. A job that calls an Ansible playbook can use the
+[JSON callback](#retained-ansible-json-callback) to report its steps.
+See [temporary configuration ownership](#temporary-configuration-ownership) for
+the file permissions required at launch.
 
 ### Temporary configuration ownership
 
@@ -425,20 +382,16 @@ not rename paths concurrently between the final identity check and unlink.
 1. Check FastDeploy logs: `journalctl -u fastdeploy -f`
 2. Test deployment script manually:
    ```bash
-   sudo -u deploy /home/deploy/runners/<service>/deploy.py --config /path/to/config.json
+   sudo -u deploy /path/to/registered/executable --config /path/to/config.json
    ```
 3. Verify database state: Check deployments and steps tables
 4. Test service registration: `python commands.py syncservices`
 
 ## Development Workflow
 
-1. **Test locally**: Use `just deploy-one fastdeploy` for development
-2. **Register service**: Create registration playbook and run `just register-one <service>`
-3. **Test deployment**: Use FastDeploy web UI or test script
-4. **Iterate**: Make changes and re-deploy as needed
-5. **Production**: Register FastDeploy for self-deployment when ready
-
-This workflow allows rapid development while maintaining production deployment capabilities.
+Use `just dev` in the FastDeploy checkout for local development. Use the
+[controller deployment recipe](#installing-fastdeploy) for installation and
+updates. To exercise a registered job, start it through the API or web UI.
 
 ### Concurrent service sync and private runner configuration
 

@@ -32,6 +32,8 @@ fastDeploy provides controlled, auditable execution of privileged operations inc
 
 ### Installation
 
+For local development, run the following in the FastDeploy checkout.
+
 ```shell
 # Install dependencies
 just install
@@ -51,7 +53,8 @@ just dev
 - **Backend**: FastAPI with async PostgreSQL (asyncpg/SQLAlchemy)
 - **Frontend**: Vue.js 3 with Vite and TypeScript
 - **Testing**: pytest (Python), Vitest (JavaScript/TypeScript)
-- **Deployment**: Ansible playbooks for Linux hosts
+- **FastDeploy installation**: [Deploy with ops-control and pyinfra](deployment.md#installing-fastdeploy)
+- **Service jobs**: Registered scripts can run Ansible playbooks and stream step results
 
 ## API Documentation
 

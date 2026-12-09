@@ -63,5 +63,5 @@ all-group/all-extra export is a separate checked process, so an export failure
 cannot feed an empty audit. pip-audit 2.10.1 uses the selected interpreter to
 evaluate markers. Synthetic subprocess tests cover export and audit failures,
 call order and temporary-file cleanup. CI audits both interpreters and the full
-npm lock independently on every push and on a weekly schedule, with read-only
+npm lock independently when the workflow is dispatched, with read-only
 permissions. Never ignore or suppress an advisory in these gates.

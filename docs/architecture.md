@@ -76,7 +76,8 @@ graph TB
 - **Database**: PostgreSQL with asyncpg for high-performance async database access
 - **ORM**: SQLAlchemy 2.0 with imperative mapping for clean domain model separation
 - **Message Bus**: Custom async message bus for command and event handling
-- **Deployment**: Ansible playbooks for infrastructure automation
+- **Service jobs**: Registered scripts can run Ansible playbooks for infrastructure automation
+- **Application installation**: [FastDeploy deployment guide](deployment.md#installing-fastdeploy)
 - **Testing**: pytest with comprehensive async support and fixtures
 
 #### Frontend Stack

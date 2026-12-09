@@ -114,23 +114,18 @@ token is rejected as unknown, just like an expired or revoked one.
 **Legacy tokens**: Service tokens issued before revocation support have no `jti` and cannot be
 revoked. They are rejected unless `LEGACY_SERVICE_TOKENS_ACCEPTED_UNTIL` is set to a point in time
 (ISO 8601, for example `2026-11-01T00:00:00+00:00`; without a timezone UTC is assumed). Until then
-they are still accepted if the user who obtained them exists. Use the window to replace them with
-new tokens, then unset the setting.
+they are still accepted if the user who obtained them exists.
 
-**Legacy token cutover**: every token issued before revocation support (for example Echoport's
-`FASTDEPLOY_SERVICE_TOKEN` and the tokens that playbooks minted with `create_access_token`) has no
-`jti`. Deploying this release without a grace period makes all of them fail at once. Order:
+**October 2026 cutover.** The migration procedure was to issue replacements with
+`commands.py issueservicetoken` or `POST /service-token`, update each consumer
+(including Echoport), and verify that it could start its registered job. The
+controller's grace period for tokens without a `jti` ended on 2026-10-31 at 00:00 UTC.
 
-1. Pick the end of the grace period (an ISO 8601 timestamp with offset) and set
-   `LEGACY_SERVICE_TOKENS_ACCEPTED_UNTIL` in the deployed `.env`. With the ops-library
-   `fastdeploy_deploy` role (2.31.6 or later) set `fastdeploy_legacy_service_tokens_accepted_until`;
-   a hand edit on the host is overwritten by the next deploy.
-2. Deploy. Legacy tokens keep working until that point in time.
-3. Re-issue every token in use with `python commands.py issueservicetoken` (or `POST /service-token`),
-   store each new token where the old one was, roll out the consumers, and check that each still
-   triggers deployments. `python commands.py listservicetokens` shows what was issued.
-4. Before the grace period ends, unset the setting (set the role variable back to empty) and deploy
-   again. After that, or once the timestamp has passed, tokens without `jti` are rejected with 401.
+For current configuration, ops-control supplies `FastdeployConfig` to the ops-deploy
+pyinfra service. Its optional `legacy_service_tokens_accepted_until` field renders
+`LEGACY_SERVICE_TOKENS_ACCEPTED_UNTIL` in the managed environment. An empty field
+omits the setting. Both an omitted setting and an elapsed deadline reject tokens
+without a `jti`. See the [FastDeploy deployment guide](deployment.md#installing-fastdeploy).
 
 **Permitted Operations**:
 - Start deployments for the specified service
@@ -207,7 +202,7 @@ All deploy, backup and restore runs use the single `POST /deployments/` endpoint
 service token selects the service and its registered executable. Body or query service identifiers
 cannot select another service. Recorded tokens must also match the service and user in their record.
 
-Echoport runners in ops-library's `echoport_backup` role read `context.env.ECHOPORT_ACTION`
+Echoport backup runners read `context.env.ECHOPORT_ACTION`
 (`restore` selects restore; some variants strip whitespace and lowercase it), `ECHOPORT_BUCKET`
 and `ECHOPORT_KEY`. FastDeploy uses the normalized action to detect restores. FastDeploy checks these inputs
 before storing a deployment, publishing events or launching a runner. A restore, or any supplied
@@ -229,8 +224,7 @@ are rejected. Missing policy, missing/wrong bucket or invalid/missing key return
 error and starts nothing. Defaults deny restores; ordinary deploys and backups without an archive
 key need no policy. This policy does not validate archive contents or replace runner-side checksum,
 extraction and destination checks. Other runner-specific context remains subject to the registered
-runner's own validation. The `fastdeploy_register_service` role also passes `context.env` to its
-registered deployment runner; this change does not alter those roles or allow a different executable.
+runner's own validation.
 
 ### Upgrading
 
@@ -244,8 +238,9 @@ To keep the web UI and restores available, set `SERVICE_TOKEN_ADMIN_USERS` and a
 `RESTORE_POLICIES` entry for every runner service that should support restores in the managed
 application environment before restarting FastDeploy. Both values are JSON. No database migration
 or token rotation is required. Existing tokens are subject to the restore input policy on their
-next restore request. The deployment roles that render FastDeploy's environment need to support
-both settings before they can be set on a managed host.
+next restore request. In ops-control's FastDeploy configuration, set
+`service_token_admin_users` (or `service_token_admin_initial_user` for the initial
+account) and `restore_policies`. The pyinfra service renders these values on deployment.
 
 ### Authentication failures and capacity
 
