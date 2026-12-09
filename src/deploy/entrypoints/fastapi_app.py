@@ -101,6 +101,15 @@ app.include_router(deployments.router)
 app.include_router(deployed_services.router)
 
 
+def _route_path(scope: Scope) -> str:
+    """The path the router matches: without a root path prefix (as Starlette routing does)."""
+    path: str = scope["path"]
+    root_path: str = scope.get("root_path", "")
+    if root_path and path.startswith(root_path) and (len(path) == len(root_path) or path[len(root_path)] == "/"):
+        return path[len(root_path) :] or "/"
+    return path
+
+
 class ConfiguredCORS:
     """Answer CORS only for the explicitly configured origins; none by default.
 
@@ -113,7 +122,7 @@ class ConfiguredCORS:
         self._cors: tuple[tuple[str, ...], ASGIApp] | None = None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"] == LIVENESS_PATH:
+        if scope["type"] == "http" and _route_path(scope) == LIVENESS_PATH:
             # The probe must not depend on configuration; it needs no CORS.
             await self.app(scope, receive, send)
             return

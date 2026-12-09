@@ -24,14 +24,17 @@ def test_liveness_route_has_no_dependencies():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer not-a-token"}])
-async def test_liveness_answers_without_database_or_credentials(monkeypatch, headers):
+@pytest.mark.parametrize(
+    "headers, root_path", [({}, ""), ({"Authorization": "Bearer not-a-token"}, ""), ({}, "/fastdeploy")]
+)
+async def test_liveness_answers_without_database_or_credentials(monkeypatch, headers, root_path):
     # The client does not run the app's lifespan: no database engine exists.
     # Any settings read on the way through the middleware fails the request.
     monkeypatch.setattr(entrypoint, "settings", UnreadableSettings())
-    async with AsyncClient(transport=ASGITransport(app=entrypoint.app), base_url="http://test") as client:
-        response = await client.get("/livez", headers=headers)
-        head = await client.head("/livez")
+    transport = ASGITransport(app=entrypoint.app, root_path=root_path)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(f"{root_path}/livez", headers=headers)
+        head = await client.head(f"{root_path}/livez")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert response.headers["cache-control"] == "no-store"
