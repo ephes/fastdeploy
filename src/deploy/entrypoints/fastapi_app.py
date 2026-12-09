@@ -33,6 +33,9 @@ async def lifespan(_app: FastAPI):
             await connection_manager.shutdown()
 
 
+# Liveness answers before any settings, database or credential work (see liveness()).
+LIVENESS_PATH = "/livez"
+
 HTTP_BODY_MAX_BYTES = 1024 * 1024
 HTTP_BODY_TIMEOUT_SECONDS = 10.0
 
@@ -110,6 +113,10 @@ class ConfiguredCORS:
         self._cors: tuple[tuple[str, ...], ASGIApp] | None = None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] == LIVENESS_PATH:
+            # The probe must not depend on configuration; it needs no CORS.
+            await self.app(scope, receive, send)
+            return
         origins = tuple(settings.origins)
         if not origins:
             await self.app(scope, receive, send)
@@ -151,9 +158,6 @@ app.mount("/static", StaticFiles(directory="frontend/dist"), name="static")
 @app.get("/")
 async def redirect_typer():
     return RedirectResponse("/static/index.html")
-
-
-LIVENESS_PATH = "/livez"
 
 
 @app.api_route(LIVENESS_PATH, methods=["GET", "HEAD"], include_in_schema=False)

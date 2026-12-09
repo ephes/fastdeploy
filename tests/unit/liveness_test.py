@@ -5,6 +5,11 @@ from httpx import ASGITransport, AsyncClient
 from deploy.entrypoints import fastapi_app as entrypoint
 
 
+class UnreadableSettings:
+    def __getattr__(self, name):
+        raise AssertionError(f"liveness read settings.{name}")
+
+
 def liveness_route() -> APIRoute:
     (route,) = [r for r in entrypoint.app.routes if isinstance(r, APIRoute) and r.path == entrypoint.LIVENESS_PATH]
     return route
@@ -22,8 +27,8 @@ def test_liveness_route_has_no_dependencies():
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer not-a-token"}])
 async def test_liveness_answers_without_database_or_credentials(monkeypatch, headers):
     # The client does not run the app's lifespan: no database engine exists.
-    # Unreachable settings must not change the answer either.
-    monkeypatch.setattr(entrypoint.settings, "database_url", "postgresql+asyncpg://unreachable.invalid/none")
+    # Any settings read on the way through the middleware fails the request.
+    monkeypatch.setattr(entrypoint, "settings", UnreadableSettings())
     async with AsyncClient(transport=ASGITransport(app=entrypoint.app), base_url="http://test") as client:
         response = await client.get("/livez", headers=headers)
         head = await client.head("/livez")
