@@ -173,6 +173,30 @@ reconciliation finishes it as failed with a `deployment orphaned` failure step t
 [Orphaned deployments](endpoints.md#orphaned-deployments)). The fastdeploy journal ("not finishing the deployment")
 has the deploy task's side of it.
 
+### Liveness probe
+
+`GET /livez` (also `HEAD`) answers `200` with `{"status": "ok"}` and
+`Cache-Control: no-store` as long as the process serves HTTP. It needs no
+login, touches no database and reads no configuration value, so its answer and
+its availability do not depend on settings or on PostgreSQL. It is the stable
+probe for process managers, smoke checks and external monitors.
+
+Liveness is not readiness: a `200` says nothing about whether the database is
+reachable or deployments can run. Checks that need that (the restore
+verification counting service rows, for example) keep querying it themselves.
+
+The lifecycle checks in ops-deploy still probe the interactive documentation
+at `/docs`, which keeps answering during the transition. Switch the consumers in
+this order:
+
+1. Deploy a FastDeploy version that serves `/livez` (`just deploy-one fastdeploy`
+   from ops-control) and confirm it answers `200` on the host.
+2. Point the ops-deploy health URLs (the FastDeploy lifecycle `health_url`, the
+   Echoport backup health URL and the smoke check) at `/livez`, pin that
+   ops-deploy revision in ops-control and deploy it.
+3. Only then may `/docs` be restricted or disabled; until every consumer uses
+   `/livez`, doing so fails their health checks.
+
 ## Service Registration
 
 Registration makes a job available through the running FastDeploy API and web UI.

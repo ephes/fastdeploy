@@ -16,6 +16,9 @@ Unreleased
   deployment. API consumers must page with descending `before_id` until a short or empty page.
 
 ### Added
+- `GET /livez` (and `HEAD`) is a liveness probe that answers `200` without login,
+  database access or configuration values. `/docs` keeps working for the existing health
+  checks; the switch order for consumers is in `docs/deployment.md`.
 - Opt-in cursor pagination for `GET /deployed-services/` with `limit` and `before_id`.
   Requests without either parameter continue to return the full JSON array.
 

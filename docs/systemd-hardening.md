@@ -183,8 +183,8 @@ fastdeploy`). Never copy a unit file onto the host by hand. After a deploy:
 # Check service logs
 journalctl -u fastdeploy -f
 
-# Test API endpoints
-curl http://localhost:9999/health
+# Liveness probe (expects {"status": "ok"})
+curl http://localhost:9999/livez
 
 # Check for permission errors
 journalctl -u fastdeploy | grep -i "permission\|denied"

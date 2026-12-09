@@ -153,6 +153,20 @@ async def redirect_typer():
     return RedirectResponse("/static/index.html")
 
 
+LIVENESS_PATH = "/livez"
+
+
+@app.api_route(LIVENESS_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def liveness() -> Response:
+    """Answer that the process serves HTTP; nothing more.
+
+    No database, authentication or configuration value is involved, so the
+    answer stays the same while the database is unavailable. Readiness for
+    deployments is not part of this probe.
+    """
+    return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
+
+
 class FrontendConfig(BaseModel):
     service_token_max_expire_days: int = Field(ge=1, le=3650)
 

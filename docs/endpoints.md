@@ -32,6 +32,14 @@ username=<username>&password=<password>
 Public dashboard policy. Returns `{"service_token_max_expire_days": 90}` with
 the server's effective value (1–3650) and `Cache-Control: no-store`.
 
+### GET /livez
+
+Liveness probe, also for `HEAD`. Returns `200` with `{"status": "ok"}` and
+`Cache-Control: no-store` without authentication, database access or
+configuration values. It is not part of the OpenAPI schema. It does not report
+database or deployment readiness; see
+[Liveness probe](deployment.md#liveness-probe).
+
 ### POST /service-token
 **Purpose**: Generate service token for deployments
 **Authentication**: User token for a user listed in `SERVICE_TOKEN_ADMIN_USERS`; otherwise **403**
@@ -626,6 +634,7 @@ handlers run. Deployed-service insertion emits no stdout output.
 | `POST /token` | None (username/password) |
 | `GET /users/me` | User Token |
 | `GET /frontend-config` | None |
+| `GET /livez` | None |
 | `POST /service-token` | Administrator user token (`SERVICE_TOKEN_ADMIN_USERS`) |
 | `DELETE /service-token/{jti}` | Administrator user token (`SERVICE_TOKEN_ADMIN_USERS`) |
 | `GET /services/*` | User Token |
