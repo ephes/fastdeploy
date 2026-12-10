@@ -28,6 +28,11 @@ export function syncRefusal(value: unknown): SyncRefusal | null {
   return { message, wouldDelete: [...names], total, confirmation };
 }
 
+/** The administrator flag of `GET /users/me`; null when the response does not carry one. */
+export function adminFlag(value: unknown): boolean | null {
+  return record(value) && typeof value.is_admin === 'boolean' ? value.is_admin : null;
+}
+
 export interface SyncReceipt {
   updated: string[];
   deleted: string[];

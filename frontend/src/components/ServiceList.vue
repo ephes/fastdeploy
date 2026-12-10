@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
+import { useAuth } from '../stores/auth';
 import { useServices } from '../stores/service';
 import { DeploymentServiceChangedError, useDeployments } from '../stores/deployment';
 import { rememberSession } from '../stores/session';
@@ -10,6 +11,9 @@ import ProgressCount from './ProgressCount.vue';
 const serviceStore = useServices();
 const deploymentStore = useDeployments();
 const router = useRouter();
+const auth = useAuth();
+// Only a hint from GET /users/me: while it is unknown every button stays usable and the server decides.
+const notAdmin = computed(() => auth.isAdmin === false);
 let viewActive = true;
 onBeforeUnmount(() => { viewActive = false; });
 const pendingStarts = reactive<Record<number, boolean>>({});
@@ -81,11 +85,15 @@ async function startDeployment(id: number, serviceName: string) {
         </p>
       </div>
       <div v-if="serviceStore.getAvailableServiceNames.length">
-        <button :disabled="serviceStore.syncPending" title="Read the service definitions from disk again"
+        <button :disabled="serviceStore.syncPending || notAdmin" title="Read the service definitions from disk again"
           @click="serviceStore.syncServices()">sync</button>
       </div>
     </div>
     <div class="notices">
+      <p v-if="notAdmin" class="notice admin-hint" role="note">
+        Only administrators can deploy, sync or delete services and issue service tokens.
+        Those buttons are disabled for you.
+      </p>
       <p v-if="serviceStore.serviceNamesLoading" role="status">Loading service names…</p>
       <p v-if="serviceStore.serviceNamesError" role="alert">
         {{ serviceStore.serviceNamesError }}
@@ -98,8 +106,8 @@ async function startDeployment(id: number, serviceName: string) {
         </p>
         <div class="notice-actions">
           <button class="quiet" @click="serviceStore.syncRefusal = null">dismiss</button>
-          <button v-if="serviceStore.syncRefusal.wouldDelete.length" class="danger-solid force" :disabled="serviceStore.syncPending" @click="forceSync()">force sync</button>
-          <button v-else :disabled="serviceStore.syncPending" @click="serviceStore.syncServices()">retry sync</button>
+          <button v-if="serviceStore.syncRefusal.wouldDelete.length" class="danger-solid force" :disabled="serviceStore.syncPending || notAdmin" @click="forceSync()">force sync</button>
+          <button v-else :disabled="serviceStore.syncPending || notAdmin" @click="serviceStore.syncServices()">retry sync</button>
         </div>
       </div>
       <div v-if="serviceStore.syncErrorMessage" class="sync-error" role="alert">
@@ -152,12 +160,12 @@ async function startDeployment(id: number, serviceName: string) {
             >Token</router-link>
           </td>
           <td class="deploy" role="cell">
-            <button class="primary" :aria-label="`Deploy ${service.name}`" :disabled="pendingStarts[service.id]"
+            <button class="primary" :aria-label="`Deploy ${service.name}`" :disabled="pendingStarts[service.id] || notAdmin"
               @click="startDeployment(service.id, service.name)">{{ pendingStarts[service.id] ? 'Starting…' : 'deploy' }}</button>
             <p v-if="startErrors[service.id]" role="alert">{{ startErrors[service.id] }}</p>
           </td>
           <td class="delete" role="cell">
-            <button class="danger" :aria-label="`Delete ${service.name}`" :disabled="serviceStore.pendingDeletes.has(service.id)"
+            <button class="danger" :aria-label="`Delete ${service.name}`" :disabled="serviceStore.pendingDeletes.has(service.id) || notAdmin"
               @click="deleteService(service.id, service.name)">{{ serviceStore.pendingDeletes.has(service.id) ? 'Deleting…' : 'delete' }}</button>
             <p v-if="serviceStore.deleteErrors[service.id]" role="alert">{{ serviceStore.deleteErrors[service.id] }}</p>
           </td>

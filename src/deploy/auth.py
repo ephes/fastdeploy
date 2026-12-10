@@ -24,6 +24,20 @@ BCRYPT_MAX_PASSWORD_BYTES = 72
 MAX_PASSWORD_LENGTH = 4096
 # Modular crypt form: identifier, two-digit cost 04-31, 22 salt and 31 checksum characters.
 BCRYPT_HASH = re.compile(r"\$2[aby]\$(?:0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}")
+BCRYPT_ALPHABET = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def _canonical_padding(hashed: str) -> str:
+    """
+    Clear the unused low bits of the last salt character (4 bits) and the last
+    checksum character (2 bits), as passlib did before checking. Some older
+    bcrypt implementations set them; bcrypt refuses such a salt ("Invalid salt")
+    and compares such a checksum as different, which would lock those users out.
+    """
+    salt_last, checksum_last = hashed[28], hashed[59]
+    salt_last = BCRYPT_ALPHABET[BCRYPT_ALPHABET.index(salt_last) & ~0b1111]
+    checksum_last = BCRYPT_ALPHABET[BCRYPT_ALPHABET.index(checksum_last) & ~0b11]
+    return hashed[:28] + salt_last + hashed[29:59] + checksum_last
 
 
 def _password_bytes(plain: str) -> bytes:
@@ -43,14 +57,25 @@ def get_password_hash(plain: str) -> str:
 def verify_password(plain: str, hashed: str) -> bool:
     """
     Check a password against a bcrypt hash ($2a$, $2b$ or $2y$, as made by
-    passlib or by get_password_hash). Raise ValueError for a refused password
-    or an unusable hash; both are handled like a wrong password by callers.
+    passlib or by get_password_hash; unused padding bits are ignored, as passlib
+    did). Raise ValueError for a refused password or an unusable hash; both are
+    handled like a wrong password by callers.
     """
     password = _password_bytes(plain)
     # Check the form first: bcrypt panics (not ValueError) on some malformed hashes.
     if not isinstance(hashed, str) or not BCRYPT_HASH.fullmatch(hashed):
         raise ValueError("unusable password hash")
-    return bcrypt.checkpw(password, hashed.encode("ascii"))
+    return bcrypt.checkpw(password, _canonical_padding(hashed).encode("ascii"))
+
+
+def password_hash_usable(hashed: object) -> bool:
+    """
+    Whether verify_password can check passwords against this stored hash at all;
+    a user whose hash is not usable cannot log in. Only the form is checked (no
+    bcrypt run): verify_password ignores the padding bits, so bcrypt accepts every
+    hash of this form.
+    """
+    return isinstance(hashed, str) and BCRYPT_HASH.fullmatch(hashed) is not None
 
 
 _DUMMY_HASH: bytes | None = None

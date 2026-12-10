@@ -184,6 +184,7 @@ describe("Logout", () => {
     expect(requests).toStrictEqual([
       "GET http://localhost:8000/services/ Bearer alice-token",
       "GET http://localhost:8000/services/names/ Bearer alice-token",
+      "GET http://localhost:8000/users/me Bearer alice-token",
     ]);
   });
 
@@ -226,6 +227,7 @@ describe("Logout", () => {
       expect(requests).toEqual([
         "GET http://localhost:8000/services/ Bearer second-token",
         "GET http://localhost:8000/services/names/ Bearer second-token",
+        "GET http://localhost:8000/users/me Bearer second-token",
       ]);
     },
   );

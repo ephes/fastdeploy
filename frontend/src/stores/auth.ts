@@ -4,6 +4,7 @@ import { defineStore, acceptHMRUpdate, getActivePinia } from "pinia";
 import { WebsocketClient } from "../typings";
 
 import { getClientWithoutAuth, getClient } from "./httpClient";
+import { adminFlag } from "../restAdmission";
 import { useSteps } from "./step";
 import { useSettings } from "./config";
 import { useServices } from "./service";
@@ -25,6 +26,12 @@ export const useAuth = defineStore("auth", () => {
       accessToken: null as string | null,
       authenticatedApi: null as string | null,
       username: "" as string,
+      /**
+       * Whether the logged in user is an administrator, from
+       * `GET /users/me`; null while unknown. Only a hint for the
+       * interface: the server checks every admin-only request itself.
+       */
+      isAdmin: null as boolean | null,
       password: "" as string,
       errorMessage: null as string | null,
       client: createLoginClient(),
@@ -121,6 +128,24 @@ export const useAuth = defineStore("auth", () => {
       const serviceStore = useServices(pinia);
       serviceStore.fetchServices();
       if (isCurrent()) serviceStore.fetchServiceNames();
+      if (isCurrent()) auth.fetchCurrentUser();
+    },
+    /**
+     * Ask the server whether the logged in user is an administrator.
+     * A failed request or an older server without the field leaves
+     * isAdmin unknown (null): the interface then offers every action
+     * and the server decides.
+     */
+    async fetchCurrentUser(): Promise<void> {
+      const sessionId = state.sessionId;
+      const api = settings.api;
+      const isCurrent = () => state.sessionId === sessionId && settings.api === api;
+      try {
+        const user = await getClient().get<unknown>("users/me");
+        if (isCurrent()) state.isAdmin = adminFlag(user);
+      } catch {
+        // unknown stays unknown
+      }
     },
     /**
      * Logs in the user with the given credentials. Need to use
@@ -200,6 +225,7 @@ export const useAuth = defineStore("auth", () => {
       state.sessionId++;
       state.accessToken = null;
       state.authenticatedApi = null;
+      state.isAdmin = null;
       state.password = "";
       if (state.websocketClient) {
         state.websocketClient.dispose();

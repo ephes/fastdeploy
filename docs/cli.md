@@ -196,6 +196,29 @@ just createuser
 python commands.py createuser
 ```
 
+## checkpasswordhashes / setpassword
+
+`checkpasswordhashes` checks the form of every stored password hash with
+FastDeploy's own hash check, reading the database named by the settings directly
+(it never creates tables). It prints only the ids of users whose hash
+FastDeploy cannot use (they cannot log in) and exits with status 1 if there are
+any, otherwise it says that all hashes are usable and exits with status 0. Usable
+are bcrypt hashes `$2a$`, `$2b$` or `$2y$` with a cost from 04 to 31; padding bits
+set by other bcrypt implementations are ignored, as passlib did.
+
+`setpassword --user-id <id>` gives an existing user a new password. It asks for
+the password twice on the terminal without echoing it and stores only its bcrypt
+hash; the entries are taken exactly as typed. Without a terminal that can hide
+the input it reads nothing. It prints only the outcome; differing or empty entries,
+a refused password or an unknown id change nothing and exit with status 1. A
+database failure is reported without details and exits with status 2 in both
+commands; for `setpassword` the outcome is then unknown, so run it again.
+
+```shell
+python commands.py checkpasswordhashes
+python commands.py setpassword --user-id 2
+```
+
 ## Running Tests
 
 The project uses pytest for Python tests and Vitest for JavaScript/TypeScript tests.

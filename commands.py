@@ -1,9 +1,11 @@
 import asyncio
+import getpass
 import json
 import os
 import platform
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 
@@ -33,20 +35,32 @@ import uvicorn  # noqa
 
 from rich import print as rprint  # noqa
 from rich.prompt import Prompt  # noqa
+
+# sql_update: this module defines an `update` command of its own.
+from sqlalchemy import select  # noqa
+from sqlalchemy import update as sql_update  # noqa
 from sqlalchemy.exc import NoResultFound  # noqa
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa
 
 from deploy.adapters.filesystem import ServiceConfigError, working_directory  # noqa
 from deploy.adapters.orm import upgrade_history_indexes as create_history_indexes  # noqa
-from deploy.auth import ServiceTokenIssueRefused, get_password_hash, issue_service_token_for_existing  # noqa
+from deploy.adapters.orm import users  # noqa
+from deploy.auth import (  # noqa
+    ServiceTokenIssueRefused,
+    get_password_hash,
+    issue_service_token_for_existing,
+    password_hash_usable,
+)
 from deploy.bootstrap import get_bus_for_cli  # noqa
 from deploy.config import settings  # noqa
 from deploy.domain import commands, events  # noqa
+from deploy.entrypoints.helper_models import POSTGRES_INTEGER_MAX  # noqa
 from deploy.domain.model import DuplicateServiceName, ServiceSyncRefused, ServiceTokenNotFound  # noqa
 
 
 CWD = str(Path(__file__).parent.resolve())
-cli = typer.Typer()
+# Tracebacks must not show local variables: they can hold passwords, hashes or tokens.
+cli = typer.Typer(pretty_exceptions_show_locals=False)
 
 
 async def createuser_async(username, password_hash) -> events.UserCreated | None:
@@ -100,6 +114,95 @@ def createuser():
         rprint(f"failed to create user {username}")
         rprint(f"{e}")
         sys.exit(1)
+
+
+async def _password_rows() -> list[tuple[int, object]]:
+    # A plain connection: unlike the CLI bus it never creates missing tables.
+    engine = create_async_engine(settings.database_url, hide_parameters=True)
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(select(users.c.id, users.c.password).order_by(users.c.id))
+            return [(row.id, row.password) for row in result]
+    finally:
+        await engine.dispose()
+
+
+@cli.command()
+def checkpasswordhashes():
+    """
+    List the ids of users whose stored password hash FastDeploy cannot use, so they
+    cannot log in (exit status 1 if there are any). Prints no names or hashes.
+    """
+    try:
+        rows = asyncio.run(_password_rows())
+    except Exception:
+        typer.echo("could not read the users from the database (check DATABASE_URL)", err=True)
+        sys.exit(2)
+    ids = [user_id for user_id, password in rows if not password_hash_usable(password)]
+    if not ids:
+        typer.echo("all stored password hashes are usable")
+        return
+    typer.echo("user ids without a usable password hash: " + " ".join(str(user_id) for user_id in ids))
+    sys.exit(1)
+
+
+async def _store_password_hash(user_id: int, password_hash: str) -> bool:
+    engine = create_async_engine(settings.database_url, hide_parameters=True)
+    try:
+        async with engine.begin() as connection:
+            result = await connection.execute(
+                sql_update(users).where(users.c.id == user_id).values(password=password_hash)
+            )
+            return result.rowcount == 1
+    finally:
+        await engine.dispose()
+
+
+@cli.command()
+def setpassword(
+    user_id: int = typer.Option(..., "--user-id", help="Id of the user, as checkpasswordhashes lists it."),
+):
+    """
+    Give an existing user a new password. It is asked for twice on the terminal
+    (not echoed, taken exactly as typed) and only its bcrypt hash is stored;
+    nothing but the outcome is printed.
+    """
+    # Any id the INTEGER column can hold: imported rows may carry zero or negative ids.
+    if not -POSTGRES_INTEGER_MAX - 1 <= user_id <= POSTGRES_INTEGER_MAX:
+        typer.echo(f"no user with id {user_id}", err=True)
+        sys.exit(1)
+    try:
+        with warnings.catch_warnings():
+            # Without a terminal getpass would read the password with echo.
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            password = getpass.getpass("Enter new password: ")
+            repeated = getpass.getpass("Repeat new password: ")
+    except getpass.GetPassWarning:
+        typer.echo("no terminal to read the password without echo, nothing changed", err=True)
+        sys.exit(1)
+    if not password:
+        typer.echo("empty password refused, nothing changed", err=True)
+        sys.exit(1)
+    if password != repeated:
+        typer.echo("passwords differ, nothing changed", err=True)
+        sys.exit(1)
+    try:
+        password_hash = get_password_hash(password)
+    except ValueError:
+        typer.echo("password refused (NUL character or longer than 4096 characters)", err=True)
+        sys.exit(1)
+    try:
+        stored = asyncio.run(_store_password_hash(user_id, password_hash))
+    except Exception:
+        typer.echo(
+            "could not confirm that the new password was stored (check DATABASE_URL); run the command again",
+            err=True,
+        )
+        sys.exit(2)
+    if not stored:
+        typer.echo(f"no user with id {user_id}", err=True)
+        sys.exit(1)
+    typer.echo(f"password of user {user_id} set")
 
 
 async def _upgrade_history_indexes() -> None:

@@ -26,6 +26,108 @@ had not been used since the pyinfra switch of 2026-10-14. Only the runner
 callback `ansible/callback_plugins/json_cb.py` remains (see
 [Retained Ansible JSON callback](#retained-ansible-json-callback)).
 
+### Upgrading from 0378583
+
+Revision `0378583` (2026-12-01) is the last one installed before the breaking changes
+listed in the [changelog](https://github.com/ephes/fastdeploy/blob/main/CHANGELOG.md)
+under "Unreleased". Go through these checks before running `just deploy-one fastdeploy`.
+
+ops-deploy renders the whole `.env` of an ops-control installation
+(`/home/fastdeploy/site/.env`) on every deploy, from the ops-control service configuration
+and its secrets; hand edits on the host do not survive a deploy. So the settings are
+checked where they come from. Only the key length needs a look at the host, and that
+command prints a number, never the key.
+
+#### 1. `SECRET_KEY` at least 32 bytes
+
+A shorter key stops startup. The service gets the key from systemd
+(`EnvironmentFile=/home/fastdeploy/site/.env`), so let systemd read the file the same way
+and print only the length of the key in bytes:
+
+```sh
+sudo systemd-run --quiet --pipe --wait -p User=fastdeploy -p EnvironmentFile=/home/fastdeploy/site/.env sh -c 'printf %s "$SECRET_KEY" | wc -c'
+```
+
+Below 32, put a longer `secret_key` into the FastDeploy secrets of ops-control first. A new
+key invalidates every issued token, service tokens included: reissue the ones automations
+use.
+
+#### 2. Administrators in `SERVICE_TOKEN_ADMIN_USERS`
+
+Deleting and syncing services now need an administrator, like issuing service tokens (and
+with it the deploy button of the web interface); everyone else gets `403`. ops-deploy
+renders `SERVICE_TOKEN_ADMIN_USERS` from `service_token_admin_users` and
+`service_token_admin_initial_user` in the ops-control service configuration: every user
+who deletes, syncs or deploys in the web interface has to be named there. Without either,
+nobody is an administrator. After the upgrade, `GET /users/me` reports `"is_admin": true`
+for an administrator, and the web interface disables these buttons for everyone else.
+
+#### 3. `ORIGINS`: CORS is off by default
+
+An unset `ORIGINS` used to allow `http://localhost`, `http://localhost:5173` and the old
+staging origin; now it allows no other origin. ops-deploy does not render `ORIGINS`, and
+the interface FastDeploy serves itself is same-origin, so it keeps working. A frontend
+hosted on another origin would need `ORIGINS` support in ops-deploy first. Its value is a
+JSON list of origins exactly as a browser sends them, for example
+`["https://deploy.example.com", "http://localhost:5173"]`: scheme `http` or `https`, host in
+lower case, a port only when it is not the default (`https://example.com:443` stops
+startup), no trailing slash, path, user info or wildcard. Any other entry stops startup.
+
+#### 4. `SUDO_USER` and `ADMIN_EMAIL` defaults
+
+`SUDO_USER` now defaults to `deploy` and `ADMIN_EMAIL` to `admin@example.invalid`.
+ops-deploy always renders `SUDO_USER` (the deploy user of the service configuration), so
+the new default does not apply.
+
+#### 5. Only bcrypt password hashes
+
+`PASSWORD_HASH_ALGORITHM` accepts only `bcrypt` now (`PASSWORD_HASH_ROUNDS`, default 12,
+4–31, sets the cost of new hashes). ops-deploy does not render it, so the default `bcrypt`
+was always in effect and every hash FastDeploy made itself is a bcrypt hash. Hashes can
+also come from outside: `commands.py createuser` stored the `initial_user_password_hash`
+secret as it was when the initial account was created (and keeps it for an existing
+account), and it stores a supplied hash for any new user. FastDeploy now verifies only
+bcrypt hashes `$2a$`, `$2b$` or `$2y$`; any other stored hash, including the old `$2$`
+variant that passlib still verified, no longer lets its user log in.
+
+Right after the deploy, check every stored hash with FastDeploy's own hash check. The
+command runs in the environment systemd gives the service (`EnvironmentFile=`), so it
+reaches the same database, and prints only user ids:
+
+```sh
+sudo systemd-run --quiet --pipe --wait -p User=fastdeploy -p WorkingDirectory=/home/fastdeploy/site -p EnvironmentFile=/home/fastdeploy/site/.env /home/fastdeploy/site/.venv/bin/python commands.py checkpasswordhashes
+```
+
+Give each listed user a new password. The command asks for it twice on the terminal
+(`--pty`) without echoing it, stores only its bcrypt hash and prints only the outcome:
+
+```sh
+sudo systemd-run --quiet --pty --wait -p User=fastdeploy -p WorkingDirectory=/home/fastdeploy/site -p EnvironmentFile=/home/fastdeploy/site/.env /home/fastdeploy/site/.venv/bin/python commands.py setpassword --user-id <id>
+```
+
+A new `initial_user_password_hash` has to be a bcrypt hash of this form too.
+
+#### 6. Clients of removed interfaces
+
+`GET /deployed-services/` answers `404` and `config` tokens are refused with `401`. No
+component is known to use either; a client that still does has to stop before the
+upgrade.
+
+#### After the deploy
+
+Every user logs in again: user access tokens without an expiry are refused now, and a
+rotated `SECRET_KEY` invalidates all others. Automations with service tokens keep working
+unless the key was rotated. If the service does not come up, `journalctl -u fastdeploy`
+names the failing setting without its value.
+
+Already live at `0378583`, no action needed: `GET /steps/` returns at most 25 steps per
+request (paging with `before_id`).
+
+Installations not managed by ops-control check the same settings in the environment
+FastDeploy reads (its `.env` and the process environment): `SECRET_KEY` of at least 32
+bytes, `SERVICE_TOKEN_ADMIN_USERS`, `ORIGINS` for other origins, `SUDO_USER` set
+explicitly, `PASSWORD_HASH_ALGORITHM` unset or `bcrypt` and only bcrypt hashes stored.
+
 ### Runtime settings
 
 FastDeploy also supports `DEPLOYMENT_ORPHAN_RECONCILE_DELAY_SECONDS` (default: `300`) in its `.env`. A deployment is only treated as orphaned once neither its start nor any step activity happened within this delay. This prevents brand-new deployments from being auto-finished before their steps are created, and deployments whose deploy task is still retrying to finish them from being finished early.

@@ -26,14 +26,23 @@ class UserOut(BaseModel):
 
     id: int
     name: str
+    is_admin: bool
 
     model_config = ConfigDict(from_attributes=True)
 
 
 @router.get("/users/me", response_model=UserOut)
-async def read_users_me(current_user: User = Depends(get_current_active_user)):
-    """Return the currently logged in user."""
-    return current_user
+async def read_users_me(current_user: User = Depends(get_current_active_user)) -> UserOut:
+    """
+    Return the currently logged in user.
+
+    `is_admin` tells whether the user is named in SERVICE_TOKEN_ADMIN_USERS and
+    may delete or sync services and issue service tokens. It is a hint for the
+    web interface only; every admin-only endpoint checks it again.
+    """
+    return UserOut.model_validate(
+        {"id": current_user.id, "name": current_user.name, "is_admin": is_admin(current_user)}
+    )
 
 
 async def admit_login(

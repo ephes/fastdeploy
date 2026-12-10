@@ -2,13 +2,17 @@ Unreleased
 ==========
 
 ### Breaking
+Upgrading an installation from `0378583` (installed before every change below except the
+`GET /steps/` paging): run the checks in
+[Upgrading from 0378583](docs/deployment.md#upgrading-from-0378583) before the deploy.
+
 - `SECRET_KEY` must be at least 32 bytes (UTF-8). A shorter key stops startup with an error that
   does not include the value; rotate a short key before upgrading (all issued tokens become invalid).
 - `GET /deployed-services/` and the `config` token type are removed. No component ever issued
   config tokens; a validly signed one is now refused everywhere (401) and the old path answers 404.
 - `DELETE /services/{id}` and `POST /services/sync` require an administrator
   (`SERVICE_TOKEN_ADMIN_USERS`), like service-token issuance; other users get 403. The web
-  interface's delete and sync buttons only work for administrators.
+  interface disables its deploy, delete and sync buttons for other users (see Added).
 - Neutral defaults: `SUDO_USER` defaults to `deploy` (was a personal user name) and `ADMIN_EMAIL`
   to `admin@example.invalid`. Installations relying on the old `SUDO_USER` default must set it;
   the ops-control deployment already sets it explicitly.
@@ -28,6 +32,15 @@ Unreleased
   deployment. API consumers must page with descending `before_id` until a short or empty page.
 
 ### Added
+- `commands.py checkpasswordhashes` lists the ids of users whose stored password hash FastDeploy
+  cannot use (no names or hashes), and `commands.py setpassword --user-id <id>` gives such a user
+  a new password, asked for on the terminal without echo. The upgrade guide uses both.
+- `GET /users/me` also returns `is_admin`: whether the user is in `SERVICE_TOKEN_ADMIN_USERS`.
+  The web interface reads it after login; for non-administrators the services list disables
+  the deploy, delete and sync buttons and says why. It is only a hint, the admin-only endpoints
+  still check on their own; while it is unknown (older server, failed request) every button
+  stays usable. A refused delete or sync (403) now says that it needs an administrator instead
+  of "Could not confirm deletion" or the raw server message.
 - `GET /livez` (and `HEAD`) is a liveness probe that answers `200` without login,
   database access or configuration values. `/docs` keeps working for the existing health
   checks; the switch order for consumers is in `docs/deployment.md`.
@@ -46,8 +59,10 @@ Unreleased
 - Web interface: debug `console.log` output (router guard, deployment getter, websocket
   status and connection, step scrolling) is removed; warnings stay.
 - Password hashing calls `bcrypt` directly instead of the unmaintained passlib. Existing
-  `$2a$`/`$2b$`/`$2y$` hashes keep verifying; passwords still count up to 72 bytes, and NUL
-  characters or more than 4096 characters are still refused. A malformed stored hash is refused
+  `$2a$`/`$2b$`/`$2y$` hashes keep verifying, also with padding bits set by other bcrypt
+  implementations, which are ignored as passlib did; the old `$2$` variant no longer verifies.
+  Passwords still count up to 72 bytes, and NUL characters or more than 4096 characters are
+  still refused. A malformed stored hash is refused
   like a wrong password instead of reaching bcrypt.
 - The failed-login limit counts IPv6 clients by their /64 prefix, so one host cannot spread
   attempts over the addresses of its prefix. IPv4 (also IPv4-mapped) clients stay single addresses.

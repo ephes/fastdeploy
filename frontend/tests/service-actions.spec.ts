@@ -81,7 +81,7 @@ it('shares the pending deletion with remounted lists and direct callers', async 
   remounted.unmount();
 });
 
-it.each([409, 404, 0])('keeps deletion refusal/transport failure visible and retryable (%s)', async status => {
+it.each([409, 404, 403, 0])('keeps deletion refusal/transport failure visible and retryable (%s)', async status => {
   const { store, wrapper } = setup();
   window.confirm = vi.fn().mockReturnValue(true);
   const remove = vi.fn().mockRejectedValueOnce({ response: { status }, message: 'synthetic-secret', body: { detail: 'synthetic-secret' } }).mockResolvedValueOnce({ detail: 'deleted' });
@@ -89,7 +89,8 @@ it.each([409, 404, 0])('keeps deletion refusal/transport failure visible and ret
   const button = action(wrapper, 'Delete', 'first');
   await button.trigger('click'); await flushPromises();
   expect(store.services[1]).toBeDefined();
-  expect(wrapper.get('[role="alert"]').text()).toContain(status === 409 ? 'running' : status === 404 ? 'no longer exists' : 'Could not confirm');
+  const feedback = { 409: 'running', 404: 'no longer exists', 403: 'Deleting a service requires an administrator.' }[status as 409 | 404 | 403];
+  expect(wrapper.get('[role="alert"]').text()).toContain(feedback ?? 'Could not confirm');
   expect(wrapper.text()).not.toContain('synthetic-secret');
   expect(button.attributes('disabled')).toBeUndefined();
   await button.trigger('click'); await flushPromises();
@@ -430,4 +431,54 @@ it('keeps a confirmed deletion out of a pending snapshot', async () => {
   snapshot.resolve([row]);
   await refresh;
   expect(store.services[1]).toBeUndefined();
+});
+
+function adminButtons(wrapper: any) {
+  const sync = wrapper.findAll('button').find((button: any) => button.text() === 'sync')!;
+  return [action(wrapper, 'Deploy', 'first'), action(wrapper, 'Delete', 'first'), sync];
+}
+
+it('disables the admin buttons with a hint for users the server reports as non-administrators', async () => {
+  const { store, wrapper } = setup();
+  store.serviceNames = ['first', 'second', 'third'];
+  const auth = useAuth();
+  auth.isAdmin = false;
+  await flushPromises();
+  const remove = vi.fn();
+  store.client = { delete: remove, post: vi.fn() } as any;
+  window.confirm = vi.fn().mockReturnValue(true);
+
+  for (const button of adminButtons(wrapper)) {
+    expect(button.attributes('disabled')).toBeDefined();
+    await button.trigger('click');
+  }
+  expect(remove).not.toHaveBeenCalled();
+  expect(store.client.post).not.toHaveBeenCalled();
+  expect(wrapper.get('.admin-hint').text()).toContain('Only administrators can deploy, sync or delete services');
+
+  // a refused sync offers no retry for non-administrators either
+  store.syncRefusal = { message: 'too many', wouldDelete: ['second'], total: 2, confirmation: 'a'.repeat(64) };
+  await flushPromises();
+  expect(wrapper.get('button.force').attributes('disabled')).toBeDefined();
+  store.syncRefusal = { message: 'too many', wouldDelete: [], total: 2, confirmation: 'a'.repeat(64) };
+  await flushPromises();
+  expect(wrapper.findAll('button').find((button: any) => button.text() === 'retry sync')!.attributes('disabled')).toBeDefined();
+  wrapper.unmount();
+});
+
+it.each([true, null])('keeps the admin buttons usable when the administrator flag is %s', async isAdmin => {
+  const { store, wrapper } = setup();
+  store.serviceNames = ['first', 'second', 'third'];
+  useAuth().isAdmin = isAdmin;
+  await flushPromises();
+  for (const button of adminButtons(wrapper)) expect(button.attributes('disabled')).toBeUndefined();
+  expect(wrapper.find('.admin-hint').exists()).toBe(false);
+  wrapper.unmount();
+});
+
+it('names the administrator requirement when a sync is refused with 403', async () => {
+  const store = useServices();
+  store.client = { post: vi.fn().mockRejectedValue({ response: { status: 403 }, body: { detail: 'synthetic-secret' }, message: 'Forbidden' }) } as any;
+  await expect(store.syncServices()).resolves.toEqual({ synced: false });
+  expect(store.syncErrorMessage).toBe('Syncing services requires an administrator.');
 });

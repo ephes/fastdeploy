@@ -83,8 +83,11 @@ An ID outside these limits is rejected before the token lookup.
 **Authentication**: User token required
 **Response**:
 ```json
-{"id": 1, "name": "username"}
+{"id": 1, "name": "username", "is_admin": false}
 ```
+`is_admin` is `true` for users named in `SERVICE_TOKEN_ADMIN_USERS`, who may delete and sync
+services and issue or revoke service tokens. The web interface uses it only to disable buttons
+non-administrators cannot use; the admin-only endpoints check it themselves.
 
 ## Service Management Endpoints
 

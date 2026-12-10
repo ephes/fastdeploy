@@ -131,6 +131,8 @@ export const useServices = defineStore("services", {
           if (err?.response?.status === 409) {
             this.syncRefusal = syncRefusal(detail);
             if (!this.syncRefusal) this.syncErrorMessage = "Services sync failed";
+          } else if (err?.response?.status === 403) {
+            this.syncErrorMessage = "Syncing services requires an administrator.";
           } else {
             const reason = typeof detail === "string" ? detail : err?.message;
             this.syncErrorMessage = `Services sync failed${reason ? ": " + reason : ""}`;
@@ -175,7 +177,9 @@ export const useServices = defineStore("services", {
           ? "Cannot delete this service while a deployment is running. Wait for it to finish and retry."
           : status === 404
             ? "This service no longer exists. Refresh services."
-            : "Could not confirm deletion. Refresh services before retrying.";
+            : status === 403
+              ? "Deleting a service requires an administrator."
+              : "Could not confirm deletion. Refresh services before retrying.";
         return false;
       } finally {
         if (ownsAttempt()) this.pendingDeletes.delete(serviceId);

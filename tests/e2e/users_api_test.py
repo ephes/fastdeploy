@@ -8,7 +8,7 @@ from sqlalchemy import delete
 from deploy.adapters import orm
 from deploy.auth import service_from_token, token_to_payload
 from deploy.config import settings
-from deploy.entrypoints.routers.users import ServiceIn, UserOut
+from deploy.entrypoints.routers.users import ServiceIn
 
 pytestmark = pytest.mark.asyncio
 
@@ -46,7 +46,7 @@ async def test_api_token(app, user_in_db, password):
         response = await ac.get("/users/me", headers=headers)
 
     assert response.status_code == 200
-    assert response.json() == UserOut.model_validate(user).model_dump()
+    assert response.json() == {"id": user.id, "name": user.name, "is_admin": True}
 
 
 @pytest.fixture
