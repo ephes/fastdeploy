@@ -34,8 +34,9 @@ Upgrading an installation from `0378583` (installed before every change below ex
 ### Added
 - Web interface: the deployment page of a running deployment has a "Follow the running step"
   checkbox (on by default). Unchecked, step progress no longer scrolls the page, so the output of
-  an earlier step stays where you read it; checking it again scrolls to the current step without
-  moving the keyboard focus. Opening another deployment follows again. With reduced motion the
+  an earlier step stays where you read it; checking it again scrolls to the current step (between two
+  steps of a short deployment, when none is running, the page stays put) without moving the
+  keyboard focus. Opening another deployment follows again. With reduced motion the
   page jumps instead of scrolling smoothly. One page-level watcher now does all step scrolling,
   so steps rendered together cause at most one jump.
 - `GET /deployments/` returns `result` per row: `running`, `succeeded`, `failed` or

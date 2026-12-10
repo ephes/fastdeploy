@@ -113,7 +113,8 @@ step only once in scroll history.
 While a deployment runs, its page scrolls along with the steps. Uncheck "Follow the
 running step" (below the progress bar; Tab to it and press Space) to read an earlier
 step's output without being moved by later progress. Checking it again scrolls to the
-current step; the keyboard focus stays on the checkbox. Opening another deployment
+current step (between two steps of a short deployment, when none is running, the page
+stays put); the keyboard focus stays on the checkbox. Opening another deployment
 follows again. With `prefers-reduced-motion: reduce` the page jumps without animation.
 
 Run `npm test` and `npm run build`. The native browser regression uses only intercepted
