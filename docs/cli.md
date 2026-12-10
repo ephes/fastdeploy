@@ -137,7 +137,8 @@ expired tokens with their expiry time, and revoked tokens with their revocation 
 Revocation takes precedence over expiry. Use `--service NAME` for an exact match and
 `--active` to omit expired and revoked records. Add `--json` for an array of metadata
 including `state`, `expires_at` and nullable `revoked_at`. An empty result prints
-nothing in text mode or `[]` in JSON. Neither format contains the JWT.
+nothing in text mode or `[]` in JSON. Neither format contains the JWT. Text mode
+escapes control characters in the stored metadata (for example `\r` in an origin).
 
 For a rotation check, `--expiring-within DAYS` lists active tokens expiring within
 the next DAYS (inclusive) and exits with status 1 if any match, 0 otherwise.

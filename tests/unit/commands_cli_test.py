@@ -177,6 +177,16 @@ def test_token_database_failure(commands_module, runner, monkeypatch, argv):
     assert result.stderr == "service token operation failed (IntegrityError)\n"
 
 
+def test_listservicetokens_escapes_control_characters(commands_module, runner, monkeypatch, token_records):
+    token_records[0].origin = "cli\rforged-id\x1b[2K"
+    token_records[0].user = "jürgen"
+    monkeypatch.setattr(commands_module, "_listservicetokens", AsyncMock(return_value=token_records[:1]))
+    result = runner.invoke(commands_module.cli, ["listservicetokens"])
+    assert result.exit_code == 0, result.output
+    assert "\r" not in result.stdout and "\x1b" not in result.stdout
+    assert "user=jürgen origin=cli\\rforged-id\\x1b[2K " in result.stdout
+
+
 def test_listservicetokens_empty(commands_module, runner, monkeypatch):
     inventory = AsyncMock(return_value=[])
     monkeypatch.setattr(commands_module, "_listservicetokens", inventory)

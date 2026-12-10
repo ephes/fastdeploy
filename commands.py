@@ -281,6 +281,11 @@ async def _listservicetokens():
         await bus.uow.close()
 
 
+def _printable(value: str) -> str:
+    """Escape control characters so stored token metadata cannot rewrite the terminal line."""
+    return "".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii") for ch in value)
+
+
 def _token_operation_error(exc: Exception) -> Never:
     typer.echo(f"service token operation failed ({type(exc).__name__})", err=True)
     sys.exit(2)
@@ -336,8 +341,8 @@ def listservicetokens(
             )
         else:
             typer.echo(
-                f"{token.jti}  service={token.service} user={token.user} origin={token.origin} "
-                f"expires={token.expires_at.isoformat()} {state} {detail}"
+                f"{_printable(token.jti)}  service={_printable(token.service)} user={_printable(token.user)} "
+                f"origin={_printable(token.origin)} expires={token.expires_at.isoformat()} {state} {detail}"
             )
     if as_json:
         typer.echo(json.dumps(rows))
