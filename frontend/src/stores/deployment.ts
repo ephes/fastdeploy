@@ -37,7 +37,7 @@ export const useDeployments = defineStore("deployments", {
       /** Finishes refused by the retirement fence, kept for a row admitted later as unfinished. */
       retiredFinishes: markRaw(new Map<number, Deployment>()),
       /** Latest single-row request per deployment id (fetchDeployment). */
-      recordRequests: markRaw(new Map<number, number>()),
+      recordRequests: markRaw(new Map<number, symbol>()),
       pendingStartDeletions: markRaw(new Set<Set<number>>()),
       historyIds: [] as number[],
       historyRestorePages: null as number | null,
@@ -258,7 +258,7 @@ export const useDeployments = defineStore("deployments", {
      */
     async fetchDeployment(id: number): Promise<boolean> {
       const isCurrentSession = rememberSession();
-      const request = (this.recordRequests.get(id) ?? 0) + 1;
+      const request = Symbol(`deployment ${id}`);
       this.recordRequests.set(id, request);
       const changed = markRaw(new Set<number>());
       this.pendingFetches.push(changed);

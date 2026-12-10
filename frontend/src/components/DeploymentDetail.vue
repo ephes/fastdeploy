@@ -129,7 +129,7 @@ onBeforeUnmount(() => {
     <p v-else-if="recordError" class="notice">Could not load this deployment's details. Refresh to try again.</p>
     <p v-else-if="recordMissing || (!recordLoading && !loading && !error)" class="notice">Deployment not found in loaded history.</p>
     <p v-if="loading" role="status">Loading steps…</p>
-    <div v-else-if="error && !recordMissing" role="alert">{{ error }} <button @click="fetchSteps">Retry</button></div>
+    <div v-else-if="error && (deployment || !recordMissing)" role="alert">{{ error }} <button @click="fetchSteps">Retry</button></div>
     <div v-if="stepsVisible && steps.length" class="progress">
       <div class="segments" :class="{ dense: steps.length > 40 }" aria-hidden="true">
         <i v-for="step of steps" :key="step.id" :class="step.state"></i>

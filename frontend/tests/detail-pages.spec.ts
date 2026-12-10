@@ -510,6 +510,37 @@ describe('deployment detail opened without its record (reload, bookmark)', () =>
     wrapper.unmount();
   });
 
+  it('offers the steps retry once a live event supplies a deployment reported missing', async () => {
+    const page = await setup(DeploymentDetail, '/deployments/5');
+    vi.spyOn(useSteps(), 'fetchStepsFromDeployment').mockRejectedValue(new Error('404'));
+    const wrapper = page.mount();
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    useDeployments().onMessage({ type: 'deployment', id: 5, serviceId: 3, started: new Date(), finished: null,
+      origin: 'event-origin', user: 'event-user' } as any);
+    await flushPromises();
+    expect(wrapper.text()).toContain('event-user');
+    expect(wrapper.get('[role="alert"]').text()).toContain('Try again');
+    wrapper.unmount();
+  });
+
+  it('keeps the latest request across a reused marker after an older one settles', async () => {
+    const store = (await setup(DeploymentDetail, '/deployments/1'), useDeployments());
+    const first = deferred<unknown>(); const second = deferred<unknown>(); const third = deferred<unknown>();
+    const responses = [first.promise, second.promise, third.promise];
+    store.client = { get: vi.fn(() => responses.shift()!) } as any;
+    const one = store.fetchDeployment(5);
+    const two = store.fetchDeployment(5);
+    second.resolve([row(5, '2026-12-01T10:01:00Z')]); await two;
+    delete store.deployments[5];
+    const three = store.fetchDeployment(5);
+    first.resolve([row(5)]); await one;
+    expect(store.deployments[5]).toBeUndefined();
+    third.resolve([row(5, '2026-12-01T10:03:00Z')]);
+    expect(await three).toBe(true);
+    expect(store.deployments[5].finished).toEqual(new Date('2026-12-01T10:03:00Z'));
+  });
+
   it('does not request a record that is already loaded', async () => {
     const page = await setup(DeploymentDetail, '/deployments/5');
     const store = useDeployments();

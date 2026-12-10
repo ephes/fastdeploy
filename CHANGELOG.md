@@ -65,8 +65,8 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment has no file extension with `index.html`. Existing files are served as before, a missing
   file with an extension stays `404`, API routes are unchanged. `/` now redirects to `/static/`;
   old bookmarks of `/static/index.html` lead to the start page. A deployment page opened without
-  its row in the store loads the row with `GET /deployments/?limit=1&before_id=<id + 1>` (the
-  detail endpoint needs a service token); live events received meanwhile win, and a failed load
+  its row in the store loads that one row through the history endpoint `GET /deployments/`
+  (`limit=1`, starting at that id; the detail endpoint needs a service token); live events received meanwhile win, and a failed load
   says so instead of "not found".
 
 ### Changed
