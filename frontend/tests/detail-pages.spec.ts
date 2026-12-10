@@ -37,7 +37,7 @@ async function setup(component: any, path: string) {
   useDeployments().client = { get: vi.fn().mockResolvedValue([]) } as any;
   await router.push(path);
   await router.isReady();
-  return { router, mount: () => mount(component, { global: { plugins: [pinia, router] } }) };
+  return { router, mount: (options: Record<string, unknown> = {}) => mount(component, { ...options, global: { plugins: [pinia, router] } }) };
 }
 
 it('labels a native credential form, suppresses duplicate submit, announces failure and allows retry', async () => {
@@ -551,6 +551,84 @@ describe('deployment detail opened without its record (reload, bookmark)', () =>
     const wrapper = page.mount();
     await flushPromises();
     expect(get).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});
+
+describe('following the running step', () => {
+  function running(deploymentId: number, ...ids: number[]) {
+    const steps = useSteps();
+    for (const id of ids) {
+      steps.addStep({ id, deploymentId, name: `step-${id}`, state: 'running', started: new Date(Date.UTC(2026, 11, 1, 10, 0, id)) } as any);
+    }
+  }
+  async function open(path: string, reduceMotion = false) {
+    const page = await setup(DeploymentDetail, path);
+    const live = (id: number) => ({ id, serviceId: 3, started: new Date('2026-12-01T10:00:00Z'), finished: null, origin: 'o', user: 'u' });
+    useDeployments().deployments = { 1: live(1), 2: live(2) } as any;
+    vi.spyOn(useSteps(), 'fetchStepsFromDeployment').mockResolvedValue(undefined);
+    vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: reduceMotion && query === '(prefers-reduced-motion: reduce)' }) as any);
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const wrapper = page.mount({ attachTo: document.body });
+    await flushPromises();
+    const scrolled = () => scroll.mock.contexts.map((element, index) => [(element as Element).getAttribute('data-step-id'), scroll.mock.calls[index][0]]);
+    return { page, wrapper, scroll, scrolled };
+  }
+
+  it('pauses scrolling on progress and resumes at the current step without moving focus', async () => {
+    const { wrapper, scroll, scrolled } = await open('/deployments/1');
+    // Five steps rendered together still cause one jump.
+    running(1, 1, 2, 3, 4, 5); await flushPromises();
+    expect(scrolled()).toEqual([['1', { behavior: 'smooth', block: 'start' }]]);
+    running(1, 6); await flushPromises();
+    expect(scrolled().map(([id]) => id)).toEqual(['1', '2']);
+
+    const follow = wrapper.get('.follow input');
+    expect(follow.attributes('type')).toBe('checkbox');
+    expect(wrapper.get('.follow').text()).toBe('Follow the running step');
+    (follow.element as HTMLInputElement).focus();
+    await follow.setValue(false);
+    scroll.mockClear();
+    running(1, 7, 8); await flushPromises();
+    expect(scroll).not.toHaveBeenCalled();
+
+    await follow.setValue(true); await flushPromises();
+    expect(scrolled()).toEqual([['4', { behavior: 'smooth', block: 'start' }]]);
+    expect(document.activeElement).toBe(follow.element);
+    running(1, 9); await flushPromises();
+    expect(scrolled().map(([id]) => id)).toEqual(['4', '5']);
+    wrapper.unmount();
+  });
+
+  it('brings a running step of a short deployment into view without animation under reduced motion', async () => {
+    const { wrapper, scroll, scrolled } = await open('/deployments/1', true);
+    running(1, 1, 2); await flushPromises();
+    expect(scroll).not.toHaveBeenCalled();
+    const follow = wrapper.get('.follow input');
+    await follow.setValue(false);
+    await follow.setValue(true); await flushPromises();
+    expect(scrolled()).toEqual([['2', { behavior: 'auto', block: 'nearest' }]]);
+    wrapper.unmount();
+  });
+
+  it('follows again after switching deployments and ignores progress of the former one', async () => {
+    const { page, wrapper, scroll, scrolled } = await open('/deployments/1');
+    running(1, 1, 2, 3, 4, 5);
+    running(2, 11, 12, 13, 14, 15);
+    await flushPromises();
+    await wrapper.get('.follow input').setValue(false);
+    scroll.mockClear();
+
+    await page.router.push('/deployments/2'); await flushPromises();
+    expect((wrapper.get('.follow input').element as HTMLInputElement).checked).toBe(true);
+    expect(scrolled()).toEqual([['11', { behavior: 'smooth', block: 'start' }]]);
+    running(1, 6); await flushPromises();
+    expect(scrolled().map(([id]) => id)).toEqual(['11']);
+
+    useDeployments().deployments[2].finished = new Date('2026-12-01T10:05:00Z'); await flushPromises();
+    expect(wrapper.find('.follow').exists()).toBe(false);
+    running(2, 16); await flushPromises();
+    expect(scrolled().map(([id]) => id)).toEqual(['11']);
     wrapper.unmount();
   });
 });

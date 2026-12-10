@@ -113,10 +113,29 @@ export const useSteps = defineStore("steps", {
      * @param step {Step} The step to check
      * @returns {boolean} Whether the view should scroll to the step
      */
-    shouldScrollToStep: (state) => (step: Step) => {
-      if (useDeployments().deployments[step.deploymentId]?.finished) return false;
-      return state.stepsInProgressByDeployment[step.deploymentId]?.[4]?.id === step.id;
-    }
+    shouldScrollToStep(): (step: Step) => boolean {
+      return (step: Step) => this.scrollTarget(step.deploymentId)?.id === step.id;
+    },
+    /**
+     * The one step the deployment page scrolls to while a deployment runs, if any.
+     *
+     * @param deploymentId {number} The deployment id
+     * @returns {Step | undefined} The fifth most recent step observed running
+     */
+    scrollTarget: (state) => (deploymentId: number): Step | undefined => {
+      if (useDeployments().deployments[deploymentId]?.finished) return undefined;
+      return state.stepsInProgressByDeployment[deploymentId]?.[4];
+    },
+    /**
+     * The most recent step observed running while the deployment is unfinished.
+     *
+     * @param deploymentId {number} The deployment id
+     * @returns {Step | undefined} The newest running-step candidate
+     */
+    latestRunningStep: (state) => (deploymentId: number): Step | undefined => {
+      if (useDeployments().deployments[deploymentId]?.finished) return undefined;
+      return state.stepsInProgressByDeployment[deploymentId]?.[0];
+    },
   },
   actions: {
     evictDeployment(id: number) {

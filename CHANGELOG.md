@@ -32,6 +32,12 @@ Upgrading an installation from `0378583` (installed before every change below ex
   deployment. API consumers must page with descending `before_id` until a short or empty page.
 
 ### Added
+- Web interface: the deployment page of a running deployment has a "Follow the running step"
+  checkbox (on by default). Unchecked, step progress no longer scrolls the page, so the output of
+  an earlier step stays where you read it; checking it again scrolls to the current step without
+  moving the keyboard focus. Opening another deployment follows again. With reduced motion the
+  page jumps instead of scrolling smoothly. One page-level watcher now does all step scrolling,
+  so steps rendered together cause at most one jump.
 - `GET /deployments/` returns `result` per row: `running`, `succeeded`, `failed` or
   `incomplete`, counted in the page query itself (one statement, no query per deployment;
   rule: `model.deployment_result`; a failed step wins also while running). The web interface shows it in a new "Result" column
@@ -121,6 +127,12 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Web interface: the Services page always offers the **sync** button (administrators). It was
+  shown only while the services directory held names not registered yet, so an edited or
+  removed definition of a registered service could not be synced from the page. New names are
+  still listed separately. An ordinary click never forces the sync: removals the server refuses
+  show the deletion proposal with its own **force sync** confirmation, as before. While a sync
+  runs the button reads "Syncing…" and stays disabled.
 - Developer files: the outdated `commandlines.txt` (old `app.main:app` layout, pip-compile) and
   `.flake8` (the repository uses ruff) are removed; `.vscode/launch.json` starts
   `deploy.entrypoints.fastapi_app:app` with `PYTHONPATH=src` and the Vite port 5173, after a

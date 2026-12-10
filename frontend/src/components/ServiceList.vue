@@ -84,9 +84,10 @@ async function startDeployment(id: number, serviceName: string) {
           Not added yet: {{ serviceStore.getAvailableServiceNames.join(", ") }}
         </p>
       </div>
-      <div v-if="serviceStore.getAvailableServiceNames.length">
+      <div>
+        <!-- Offered without new names too: sync also applies edited and removed definitions. -->
         <button :disabled="serviceStore.syncPending || notAdmin" title="Read the service definitions from disk again"
-          @click="serviceStore.syncServices()">sync</button>
+          @click="serviceStore.syncServices()">{{ serviceStore.syncPending ? 'Syncing…' : 'sync' }}</button>
       </div>
     </div>
     <div class="notices">

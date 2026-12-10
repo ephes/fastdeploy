@@ -482,3 +482,85 @@ it('names the administrator requirement when a sync is refused with 403', async 
   await expect(store.syncServices()).resolves.toEqual({ synced: false });
   expect(store.syncErrorMessage).toBe('Syncing services requires an administrator.');
 });
+
+describe('services sync without new service names', () => {
+  const syncButton = (wrapper: any) => wrapper.get('.page-head button');
+  function refused(wouldDelete: string[]) {
+    const error: any = new Error('Conflict');
+    error.response = { status: 409 };
+    error.body = { detail: { message: 'Refusing to delete synthetic services', would_delete: wouldDelete, total: 2, confirmation: 'b'.repeat(64) } };
+    return error;
+  }
+
+  it('applies an edited definition of a registered service with an ordinary sync', async () => {
+    const { store, wrapper } = setup();
+    store.serviceNames = ['first', 'second'];
+    const post = vi.fn().mockResolvedValue({ detail: 'Services synced', updated: ['first'], deleted: [], skipped: [] });
+    const get = vi.fn().mockResolvedValue([{ id: 1, name: 'first', data: { edited: true } }, { id: 2, name: 'second', data: {} }]);
+    store.client = { post, get } as any;
+    window.confirm = vi.fn();
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain('Not added yet');
+    expect(syncButton(wrapper).text()).toBe('sync');
+    expect(syncButton(wrapper).attributes('disabled')).toBeUndefined();
+    await syncButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(post).toHaveBeenCalledExactlyOnceWith('/services/sync', undefined, {});
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(wrapper.get('.sync-receipt').text()).toContain('Updated first');
+    expect(store.services[1].data).toEqual({ edited: true });
+    wrapper.unmount();
+  });
+
+  it('shows the deletion proposal first when a definition was removed', async () => {
+    const { store, wrapper } = setup();
+    store.serviceNames = ['first'];
+    const post = vi.fn().mockRejectedValue(refused(['second']));
+    store.client = { post, get: vi.fn() } as any;
+    window.confirm = vi.fn().mockReturnValue(true);
+    await flushPromises();
+
+    await syncButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(post).toHaveBeenCalledExactlyOnceWith('/services/sync', undefined, {});
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(wrapper.get('.sync-refusal').text()).toContain('Services that would be deleted: second');
+    expect(wrapper.get('.sync-refusal button.force').attributes('disabled')).toBeUndefined();
+    expect(store.services[2].name).toBe('second');
+    wrapper.unmount();
+  });
+
+  it('starts one request for a double click and keeps the button busy until the list is reloaded', async () => {
+    const { store, wrapper } = setup();
+    store.serviceNames = ['first', 'second', 'third'];
+    const response = deferred<unknown>();
+    const refresh = deferred<unknown>();
+    const post = vi.fn().mockReturnValue(response.promise);
+    store.client = { post, get: vi.fn().mockReturnValue(refresh.promise) } as any;
+    await flushPromises();
+
+    // New names stay listed on their own; the one sync action covers them too.
+    expect(wrapper.get('.page-head .sub').text()).toBe('Not added yet: third');
+    expect(wrapper.findAll('.page-head button')).toHaveLength(1);
+    const button = syncButton(wrapper);
+    const first = button.trigger('click');
+    await button.trigger('click');
+    await first;
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(button.attributes('disabled')).toBeDefined();
+    expect(button.text()).toBe('Syncing…');
+
+    response.resolve({ detail: 'Services synced', updated: ['third'], deleted: [], skipped: [] });
+    await flushPromises();
+    expect(button.attributes('disabled')).toBeDefined();
+    refresh.resolve([]);
+    await flushPromises();
+    expect(button.attributes('disabled')).toBeUndefined();
+    expect(button.text()).toBe('sync');
+    expect(post).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+});

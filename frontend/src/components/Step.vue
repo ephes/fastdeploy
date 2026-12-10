@@ -1,13 +1,10 @@
 <script setup lang="ts">
 
 import { Step } from "../typings";
-import { useSteps } from "../stores/step";
-import { ref, watchEffect, computed } from "vue";
+import { computed } from "vue";
 import { formatDuration } from "../format";
 
-const stepsStore = useSteps();
 const props = defineProps<{ step: Step }>();
-const el = ref<null | HTMLElement>(null);
 
 /**
  * Calculate step duration
@@ -19,22 +16,11 @@ const duration = computed(() => {
 });
 const stateLabels = { pending: "Waiting", running: "Running", success: "Done", failure: "Failed" };
 
-/**
- * Scroll to step if it's the one before in progress.
- */
-watchEffect(() => {
-  //if (props.step.inProgress) {
-  if (stepsStore.shouldScrollToStep(props.step)) {
-    if (el.value) {
-      el.value.scrollIntoView({ behavior: "smooth" });
-    }
-  }
-});
-
 </script>
 
 <template>
-  <div class="step" :class="step.state" ref="el">
+  <!-- The deployment page scrolls steps into view (see DeploymentDetail.vue). -->
+  <div class="step" :class="step.state" :data-step-id="step.id">
     <span class="node" aria-hidden="true"></span>
     <div class="line">
       <span class="name">{{ step.name }}</span>

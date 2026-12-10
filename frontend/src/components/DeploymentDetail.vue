@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useDeployments } from '../stores/deployment';
 import { useSteps } from '../stores/step';
@@ -54,6 +54,36 @@ async function fetchSteps() {
     if (refresh === controller) refresh = undefined;
   }
 }
+/**
+ * Whether progress scrolls the page to the running step. Pausing keeps the reading position
+ * in an earlier step's output; another deployment starts following again.
+ */
+const followRunningStep = ref(true);
+const page = ref<HTMLElement | null>(null);
+const scrollTargetId = computed(() => stepsStore.scrollTarget(deploymentId.value)?.id);
+function scrollToStep(stepId: number | undefined, block: ScrollLogicalPosition = 'start') {
+  if (stepId === undefined) return;
+  const element = page.value?.querySelector(`[data-step-id="${stepId}"]`);
+  // scrollIntoView moves no focus; reduced motion jumps without animation.
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  element?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block });
+}
+/** Resume at the scroll target, or bring the running step into view while there is none yet. */
+function followCurrentStep() {
+  if (scrollTargetId.value !== undefined) scrollToStep(scrollTargetId.value);
+  else scrollToStep(stepsStore.latestRunningStep(deploymentId.value)?.id, 'nearest');
+}
+// One page-level watcher after rendering: steps rendered together cause at most one jump.
+watch(
+  [deploymentId, scrollTargetId, stepsVisible, followRunningStep],
+  ([id, target, visible, follow], [previousId, previousTarget, wasVisible, wasFollowing]) => {
+    if (!follow) return;
+    if (id === previousId && !wasFollowing) followCurrentStep();
+    else if (id !== previousId || target !== previousTarget || (visible && !wasVisible)) scrollToStep(target);
+  },
+  { flush: 'post' },
+);
+onMounted(() => { if (followRunningStep.value) scrollToStep(scrollTargetId.value); });
 /** The deployment record is being loaded because the page opened without it (reload, bookmark). */
 const recordLoading = ref(false);
 const recordError = ref(false);
@@ -76,6 +106,7 @@ async function fetchRecord(id: number) {
 }
 watch([deploymentId, () => !!deployment.value?.finished], ([id, finished], [previousId, wasFinished]) => {
   if (id !== previousId) {
+    followRunningStep.value = true;
     deploymentStore.displayedDeploymentId = id;
     deploymentStore.pruneHistory();
     recordVisit++;
@@ -94,7 +125,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div>
+  <div ref="page">
     <div class="page-head">
       <div>
         <h1>Deployment ID: {{ deploymentId }}</h1>
@@ -132,7 +163,12 @@ onBeforeUnmount(() => {
       <div class="segments" :class="{ dense: steps.length > 40 }" aria-hidden="true">
         <i v-for="step of steps" :key="step.id" :class="step.state"></i>
       </div>
-      <p class="muted num">{{ finishedSteps }} of {{ steps.length }} steps finished</p>
+      <div class="progress-line">
+        <p class="muted num">{{ finishedSteps }} of {{ steps.length }} steps finished</p>
+        <label v-if="deployment && !deployment.finished" class="follow">
+          <input v-model="followRunningStep" type="checkbox" /> Follow the running step
+        </label>
+      </div>
     </div>
     <transition-group
       v-if="stepsVisible"
@@ -187,6 +223,20 @@ onBeforeUnmount(() => {
   animation: pulse 1.6s ease-in-out infinite;
 }
 .progress p { font-size: 0.875rem; }
+.progress-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+.follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
 
 /* The rail of a step ends at the last one. */
 .list-step:last-child :deep(.step::before) { display: none; }

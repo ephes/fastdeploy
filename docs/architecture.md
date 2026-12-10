@@ -416,6 +416,9 @@ interrupted request settles. A newer refresh takes precedence.
 If the available-name refresh is interrupted, the view keeps the last available
 names and offers a separate `Retry service names` action.
 
+The Services view offers the ordinary sync regardless of unregistered names, so
+edited and removed definitions of registered services can be synced too; a click
+never forces the sync.
 The Services view allows one sync action per login session at a time. The sync,
 force sync and retry sync controls are disabled while the action is pending,
 including the service list refresh after a verified receipt. Signing out or
@@ -819,7 +822,12 @@ An event rejected for ownership or lifecycle leaves any pending step refresh fre
 to apply the REST row. Accepted updates and deletions take precedence over in-flight
 step inventories.
 Scroll metadata retains only the five most recent steps observed running, including
-their completions, so the fifth entry remains the scroll target. Deletion removes
+their completions, so the fifth entry remains the scroll target. The deployment page
+owns all step scrolling in one watcher that runs after rendering, so steps rendered
+together cause at most one `scrollIntoView`. It scrolls only while "Follow the running
+step" is checked; resuming scrolls to the target, or with fewer than five candidates
+brings the newest running step into view (`block: "nearest"`). Another deployment
+starts following again. Deletion removes
 a candidate. Deployment completion from REST or WebSocket and WebSocket
 deletion events retire this metadata for that retained history. Inactive histories
 and their markers follow the retention budgets below.

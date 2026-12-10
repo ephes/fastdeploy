@@ -110,6 +110,11 @@ is identified explicitly. Older responses for the same deployment cannot overwri
 a newer fetch. Step hydration also preserves updates/deletions received by
 websocket while that request is pending; repeated hydration keeps each running
 step only once in scroll history.
+While a deployment runs, its page scrolls along with the steps. Uncheck "Follow the
+running step" (below the progress bar; Tab to it and press Space) to read an earlier
+step's output without being moved by later progress. Checking it again scrolls to the
+current step; the keyboard focus stays on the checkbox. Opening another deployment
+follows again. With `prefers-reduced-motion: reduce` the page jumps without animation.
 
 Run `npm test` and `npm run build`. The native browser regression uses only intercepted
 synthetic API/WebSocket fixtures: run `npx playwright install chromium` then
@@ -132,6 +137,14 @@ requires a confirmed result belonging to the current login session and the
 view/route where the launch began. Leaving the view (including navigating away
 and back or changing its query) retires that navigation intent. A late confirmed
 deployment remains in the store without redirecting or retrying the launch.
+
+The **sync** button on the Services page reads the service definitions again: new
+directories, edited definitions of registered services and removed ones. It is always
+offered (disabled for non-administrators); names not registered yet are listed above it
+separately. A click sends an ordinary sync and never forces one. If the server refuses
+because the sync would delete services, the page shows the services it would delete and
+offers **force sync**, which asks for confirmation first. While a sync runs the button
+reads "Syncing…" and stays disabled, so a double click starts one request.
 
 Service history links use `/static/deployments?serviceId=7`. Reloading, sharing and browser
 back/forward retain the filter. Each filter change requests a new bounded page from the newest deployments;
