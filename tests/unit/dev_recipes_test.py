@@ -144,6 +144,8 @@ def test_dev_postgres_treats_missing_lsof_as_a_free_port(tmp_path: Path) -> None
         ("pg_isready", None),
         ("pg_isready", "not executable"),
         ("lsof", "missing interpreter"),
+        ("lsof", "dangling symlink"),
+        ("lsof", "echo >&2; exit 1"),
         ("lsof", "exit 2"),
         ("lsof", "echo 'probe failed' >&2; exit 1"),
         ("lsof", "echo 1234"),
@@ -167,6 +169,8 @@ def test_dev_backend_stops_before_supervision_on_probe_failure(
     elif script == "missing interpreter":
         (probe_bin / tool).write_text(f"#!{probe_bin}/absent\n")
         (probe_bin / tool).chmod(0o755)
+    elif script == "dangling symlink":
+        (probe_bin / tool).symlink_to(probe_bin / "absent")
     elif script is not None:
         stub(probe_bin, tool, script)
 

@@ -1,7 +1,6 @@
 """Decide whether Honcho needs to start the development database."""
 
 import os
-import shutil
 import subprocess
 import sys
 
@@ -9,6 +8,12 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 from deploy.config import settings
+
+
+def on_path(name: str) -> bool:
+    """Return whether PATH names an entry for ``name``, including a dangling symlink."""
+    directories = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    return any(os.path.lexists(os.path.join(directory or os.curdir, name)) for directory in directories)
 
 
 def main() -> None:
@@ -50,8 +55,8 @@ def main() -> None:
             check=False,
         )
     except OSError as exc:
-        # ENOENT can also mean an installed executable has a missing interpreter.
-        if not isinstance(exc, FileNotFoundError) or shutil.which("lsof") is not None:
+        # ENOENT can also mean a dangling symlink or an executable with a missing interpreter.
+        if not isinstance(exc, FileNotFoundError) or on_path("lsof"):
             raise SystemExit(
                 f"Cannot run lsof to check PostgreSQL port {port}. Check the local lsof installation."
             ) from None
@@ -59,7 +64,7 @@ def main() -> None:
         if listener.returncode == 0 and listener.stdout.strip():
             raise SystemExit(f"Port {port} already in use (PostgreSQL). PID: {listener.stdout.strip()}")
         # lsof exits 1 without a diagnostic when the selection matches no files.
-        if listener.returncode != 1 or listener.stderr.strip() or listener.stdout.strip():
+        if listener.returncode != 1 or listener.stderr or listener.stdout:
             raise SystemExit(f"lsof could not check PostgreSQL port {port}. Check the local lsof installation.")
     print(port)
 
