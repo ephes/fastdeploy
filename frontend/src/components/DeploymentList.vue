@@ -2,7 +2,7 @@
 import { useRoute } from 'vue-router';
 import { computed, onUnmounted, watch } from 'vue';
 
-import { useDeployments } from '../stores/deployment';
+import { POSTGRES_INTEGER_MAX, useDeployments } from '../stores/deployment';
 import { useServices } from '../stores/service';
 import { useSteps } from '../stores/step';
 import { formatDateTime, formatDuration, formatRelative } from '../format';
@@ -20,15 +20,13 @@ const serviceId = computed(() => {
   const value = route.query.serviceId;
   if (value === undefined) return undefined;
   const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-  return isId(id) ? id : null;
+  return isId(id) && id <= POSTGRES_INTEGER_MAX ? id : null;
 });
 watch(serviceId, (id) => {
   if (id === null) deploymentStore.invalidateHistoryFilter();
   else void deploymentStore.fetchDeployments(id);
 }, { immediate: true });
-onUnmounted(() => {
-  if (deploymentStore.historyServiceId === null) deploymentStore.historyServiceId = undefined;
-});
+onUnmounted(() => { void deploymentStore.leaveInvalidHistory(); });
 const stepStore = useSteps();
 /** Steps cannot change a final result; only rows without one look at live steps. */
 const isFinal = (deployment: Deployment) => deployment.result === 'failed' || (!!deployment.finished && !!deployment.result);

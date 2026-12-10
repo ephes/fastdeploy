@@ -161,8 +161,8 @@ offers **force sync**, which asks for confirmation first. While a sync runs the 
 reads "Syncing…" and stays disabled, so a double click starts one request.
 
 Service history links use `/static/deployments?serviceId=7`. Reloading, sharing and browser
-back/forward retain the filter. Omit `serviceId` for all services, or supply one positive
-safe integer in decimal digits for a single service. An empty, malformed or repeated
+back/forward retain the filter. Omit `serviceId` for all services, or supply one ID
+from 1 through 2147483647 in decimal digits for a single service. An empty, malformed or repeated
 parameter shows “Invalid service filter” and suspends history loading. Select **Show all
 services** to clear the filter. Opening a valid history starts at the newest page.
 

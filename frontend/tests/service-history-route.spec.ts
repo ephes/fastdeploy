@@ -47,7 +47,7 @@ it('roundtrips a real service-history link through a fresh router and resets pag
   list.unmount();
 });
 
-it.each(['serviceId=abc', 'serviceId=7&serviceId=7', 'serviceId', 'serviceId=', 'serviceId=0', 'serviceId=9007199254740992'])(
+it.each(['serviceId=abc', 'serviceId=7&serviceId=7', 'serviceId', 'serviceId=', 'serviceId=0', 'serviceId=2147483648', 'serviceId=9007199254740992'])(
   'rejects a bookmarked filter %s until the all-services link is followed', async query => {
     const pinia = createPinia();
     const store = useDeployments(pinia);
@@ -106,4 +106,26 @@ it('discards an outstanding page and its cursor across back/forward to an invali
   await vi.waitFor(() => expect(list.get('[role="alert"]').text()).toContain('Invalid service filter'));
   expect(get).toHaveBeenCalledTimes(3);
   list.unmount();
+});
+
+it('resumes a deferred reconnect refresh for the Services view after leaving invalid history', async () => {
+  const pinia = createPinia();
+  const store = useDeployments(pinia);
+  const row = { id: 5, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'fixture' };
+  const get = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([
+    { ...row, finished: '2026-11-01T00:00:05Z' },
+  ]);
+  store.client = { get } as any;
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push('/deployments?serviceId=7');
+  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  await router.push('/deployments?serviceId=abc');
+  await store.restoreHistory(() => true);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(store.deployments[5].finished).toBeNull();
+  list.unmount();
+  await flushPromises();
+  expect(get.mock.calls).toEqual([['deployments/?limit=50&service_id=7'], ['deployments/?limit=50']]);
+  expect(store.deployments[5].finished).toBeInstanceOf(Date);
 });

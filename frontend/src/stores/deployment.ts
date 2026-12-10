@@ -11,7 +11,7 @@ import { Deployment, Message, DeploymentById } from "../typings";
 const HISTORY_PAGE_SIZE = 50;
 const MAX_HISTORY_ROWS = 200;
 const MAX_RETIRED_FINISHES = 100;
-const POSTGRES_INTEGER_MAX = 2147483647;
+export const POSTGRES_INTEGER_MAX = 2147483647;
 
 export class DeploymentServiceChangedError extends Error {
   constructor() {
@@ -49,6 +49,7 @@ export const useDeployments = defineStore("deployments", {
       recordRequests: markRaw(new Map<number, symbol>()),
       pendingStartDeletions: markRaw(new Set<Set<number>>()),
       historyIds: [] as number[],
+      deferredHistoryRefresh: null as (() => boolean) | null,
       historyRestorePages: null as number | null,
       historyBeforeId: null as number | null,
       /** Undefined selects all services. Null suspends history for an invalid route filter. */
@@ -318,9 +319,19 @@ export const useDeployments = defineStore("deployments", {
       this.historyError = "";
       this.historyRetryAppend = false;
     },
+    leaveInvalidHistory() {
+      if (this.historyServiceId !== null) return;
+      this.historyServiceId = undefined;
+      const ownsRefresh = this.deferredHistoryRefresh;
+      this.deferredHistoryRefresh = null;
+      if (ownsRefresh?.()) return this.restoreHistory(ownsRefresh);
+    },
     /** Restore the visible depth, retaining the target if a socket drops mid-refresh. */
     async restoreHistory(ownsRefresh: () => boolean) {
-      if (this.historyServiceId === null) return;
+      if (this.historyServiceId === null) {
+        this.deferredHistoryRefresh = ownsRefresh;
+        return;
+      }
       const pages = Math.min(
         MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE,
         Math.max(1, this.historyRestorePages ?? 0, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE)),
@@ -350,6 +361,7 @@ export const useDeployments = defineStore("deployments", {
       const isCurrentSession = rememberSession();
       if (!loadMore) {
         this.historyGeneration++;
+        this.deferredHistoryRefresh = null;
         this.historyServiceId = serviceId;
         this.historyRestorePages = null;
       }
