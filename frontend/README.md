@@ -38,7 +38,12 @@ has no file extension with `index.html` and the router shows the page; existing 
 are served as before, and a missing file with an extension (such as an old asset)
 stays `404`. API routes such as `/deployments` are outside `/static/` and unchanged.
 `/` redirects to `/static/`, and old bookmarks of `/static/index.html` lead to the
-start page.
+start page. A deployment page opened without its row in the store (after a reload or
+from a bookmark) loads that row with `GET /deployments/?limit=1&before_id=<id + 1>`,
+because the detail endpoint `GET /deployments/{id}` needs a service token. Live events
+received meanwhile win over the loaded row; it is not added to the history list. A
+deployment the server does not know shows "Deployment not found in loaded history.", a
+failed request "Could not load this deployment's details."
 
 ## Login and detail pages
 

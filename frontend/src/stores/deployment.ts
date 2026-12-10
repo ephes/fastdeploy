@@ -243,6 +243,36 @@ export const useDeployments = defineStore("deployments", {
       this.pruneHistory();
       return admitted;
     },
+    /**
+     * Load one deployment's record, for a detail page opened without it (reload, bookmark).
+     *
+     * Uses the history endpoint with `limit=1` below `id + 1`: the user session may read it,
+     * while `GET /deployments/{id}` needs a service token. The row is admitted like a history
+     * page row: events received meanwhile and a row already present win, a finish is never
+     * reopened, and nothing is published after the session ended. The row is not added to
+     * the history window. Returns whether the deployment exists; throws on a failed or
+     * invalid response.
+     */
+    async fetchDeployment(id: number): Promise<boolean> {
+      const isCurrentSession = rememberSession();
+      const changed = markRaw(new Set<number>());
+      this.pendingFetches.push(changed);
+      try {
+        const params = new URLSearchParams({ limit: "1", before_id: String(id + 1) });
+        const response = await this.client.get<unknown>(`deployments/?${params}`);
+        const [row] = deploymentPage(response, undefined, id + 1);
+        if (!row || row.id !== id) return !!this.deployments[id];
+        if (isCurrentSession() && !changed.has(id) && !this.deployments[id]) {
+          const deployment = this.withRetiredFinish(row);
+          this.deployments[id] = deployment;
+          if (deployment.finished) useSteps().finishDeployment(id);
+          this.pruneHistory();
+        }
+        return !!this.deployments[id];
+      } finally {
+        this.pendingFetches = this.pendingFetches.filter((pending) => pending !== changed);
+      }
+    },
     /** Restore the visible depth, retaining the target if a socket drops mid-refresh. */
     async restoreHistory(ownsRefresh: () => boolean) {
       const pages = Math.min(

@@ -1,21 +1,12 @@
 {
-    "version": "2.0.0",
-    "tasks": [
-      {
-        "type": "shell",
-        "command": "${command:python.interpreterPath}",
-        "args": ["commands.py", "update"],
-        "isBackground": true,
-        "options": {"cwd": "${workspaceFolder}"},
-        "label": "Update project dependencies",
-      },
-      {
-        "type": "shell",
-        "command": "${command:python.interpreterPath}",
-        "args": ["commands.py", "test"],
-        "isBackground": true,
-        "options": {"cwd": "${workspaceFolder}"},
-        "label": "Run backend and frontend tests",
-      }
-    ]
-  }
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Prepare frontend/dist",
+      "detail": "The app mounts frontend/dist at import time; npm run build fills it, the Vite dev server does not need it.",
+      "type": "shell",
+      "command": "mkdir -p frontend/dist",
+      "problemMatcher": []
+    }
+  ]
+}

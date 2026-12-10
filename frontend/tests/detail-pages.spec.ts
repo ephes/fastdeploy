@@ -135,6 +135,7 @@ it('keeps deployment metadata, steps, loading, error and retry scoped to the cur
   const page = await setup(DeploymentDetail, '/deployments/1');
   const deployments = useDeployments();
   deployments.deployments = { 1: { id: 1, origin: 'first' }, 2: { id: 2, origin: 'second' } } as any;
+  deployments.client = { get: vi.fn().mockResolvedValue([]) } as any;
   const steps = useSteps();
   const one = deferred<void>(); const two = deferred<void>();
   const fetch = vi.spyOn(steps, 'fetchStepsFromDeployment').mockResolvedValue(undefined)
@@ -417,4 +418,72 @@ it('waits for valid server policy before offering the token form and allows retr
   } finally {
     wrapper.unmount();
   }
+});
+
+describe('deployment detail opened without its record (reload, bookmark)', () => {
+  const row = (id: number, finished: string | null = null) => ({
+    id, service_id: 3, started: '2026-12-01T10:00:00Z', finished, origin: 'fixture-origin', user: 'fixture-user',
+  });
+
+  async function open(path: string, get: (url: string) => Promise<unknown>) {
+    const page = await setup(DeploymentDetail, path);
+    useDeployments().client = { get: vi.fn(get) } as any;
+    vi.spyOn(useSteps(), 'fetchStepsFromDeployment').mockResolvedValue(undefined);
+    return { page, wrapper: page.mount() };
+  }
+
+  it('loads the record through the history endpoint and shows its metadata', async () => {
+    const { wrapper } = await open('/deployments/5', async () => [row(5, '2026-12-01T10:01:00Z')]);
+    expect(wrapper.text()).not.toContain('Deployment not found');
+    await flushPromises();
+    expect(useDeployments().client.get).toHaveBeenCalledWith('deployments/?limit=1&before_id=6');
+    expect(wrapper.text()).toContain('fixture-user');
+    expect(wrapper.text()).not.toContain('Deployment not found');
+    expect(useDeployments().deployments[5].finished).toBeInstanceOf(Date);
+    expect(useDeployments().historyIds).toEqual([]);
+    wrapper.unmount();
+  });
+
+  it('says not found when the server has no such deployment', async () => {
+    const { wrapper } = await open('/deployments/5', async () => [row(4)]);
+    await flushPromises();
+    expect(useDeployments().deployments[4]).toBeUndefined();
+    expect(wrapper.text()).toContain('Deployment not found');
+    wrapper.unmount();
+  });
+
+  it('reports a failed or invalid response without its content', async () => {
+    const { wrapper } = await open('/deployments/5', async () => [{ id: 5, secret: 'synthetic-secret' }]);
+    await flushPromises();
+    expect(wrapper.text()).toContain("Could not load this deployment's details");
+    expect(wrapper.text()).not.toContain('synthetic-secret');
+    wrapper.unmount();
+  });
+
+  it('lets a live event received meanwhile win over the loaded row', async () => {
+    const pending = deferred<unknown>();
+    const { wrapper } = await open('/deployments/5', () => pending.promise);
+    const store = useDeployments();
+    const finished = new Date('2026-12-01T10:02:00Z');
+    store.onMessage({ type: 'deployment', id: 5, serviceId: 3, started: new Date('2026-12-01T10:00:00Z'),
+      finished, origin: 'event-origin', user: 'event-user' } as any);
+    pending.resolve([row(5)]);
+    await flushPromises();
+    expect(store.deployments[5].finished).toEqual(finished);
+    expect(wrapper.text()).toContain('event-user');
+    wrapper.unmount();
+  });
+
+  it('does not request a record that is already loaded', async () => {
+    const page = await setup(DeploymentDetail, '/deployments/5');
+    const store = useDeployments();
+    store.deployments = { 5: { id: 5, serviceId: 3, started: new Date(), finished: null, origin: 'o', user: 'u' } } as any;
+    const get = vi.fn();
+    store.client = { get } as any;
+    vi.spyOn(useSteps(), 'fetchStepsFromDeployment').mockResolvedValue(undefined);
+    const wrapper = page.mount();
+    await flushPromises();
+    expect(get).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
 });

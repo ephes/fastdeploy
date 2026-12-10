@@ -1,9 +1,10 @@
 # Security review (September 2025)
 
 These nine documents analyse findings of an external design review from September 2025
-against the code of that time (`f305710`). Their file references, line numbers and code
-excerpts show the code as it was then; they are kept as analysis, not as a description of the
-current implementation.
+against the code of that time (`4a8fa33`; they were added together with the first fix in
+`f305710`). Their file references, line numbers and code excerpts show the code as it was then,
+with the user name in home paths replaced by `<user>`; they are kept as analysis, not as a
+description of the current implementation.
 
 The status column only names a change where a commit records it. "No recorded change" means
 that no commit says it addressed the finding; it does not mean the finding is still valid

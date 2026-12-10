@@ -56,10 +56,29 @@ async function fetchSteps() {
     if (refresh === controller) refresh = undefined;
   }
 }
+/** The deployment record is being loaded because the page opened without it (reload, bookmark). */
+const recordLoading = ref(false);
+const recordError = ref(false);
+async function fetchRecord(id: number) {
+  const isCurrentSession = rememberSession();
+  const owns = () => deploymentId.value === id && isCurrentSession();
+  recordLoading.value = true;
+  recordError.value = false;
+  try {
+    await deploymentStore.fetchDeployment(id);
+  } catch {
+    if (owns()) recordError.value = true;
+  } finally {
+    if (owns()) recordLoading.value = false;
+  }
+}
 watch([deploymentId, () => !!deployment.value?.finished], ([id, finished], [previousId, wasFinished]) => {
   if (id !== previousId) {
     deploymentStore.displayedDeploymentId = id;
     deploymentStore.pruneHistory();
+    recordLoading.value = false;
+    recordError.value = false;
+    if (!deployment.value && Number.isInteger(id) && id > 0 && id < 2147483647) void fetchRecord(id);
   }
   if (id !== previousId || (finished && !wasFinished)) void fetchSteps();
 }, { immediate: true });
@@ -101,7 +120,8 @@ onBeforeUnmount(() => {
         <dd>{{ deployment.user }} <span class="muted">via {{ deployment.origin }}</span></dd>
       </div>
     </dl>
-    <p v-else-if="!loading && !error" class="notice">Deployment not found in loaded history.</p>
+    <p v-else-if="recordError" class="notice">Could not load this deployment's details. Refresh to try again.</p>
+    <p v-else-if="!recordLoading && !loading && !error" class="notice">Deployment not found in loaded history.</p>
     <p v-if="loading" role="status">Loading steps…</p>
     <div v-else-if="error" role="alert">{{ error }} <button @click="fetchSteps">Retry</button></div>
     <div v-if="stepsVisible && steps.length" class="progress">

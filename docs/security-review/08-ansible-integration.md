@@ -23,14 +23,14 @@ class AnsibleCaller(BaseSettings):
         env["ANSIBLE_STDOUT_CALLBACK"] = "json_cb"
 
         # Direct execve call to ansible-playbook
-        command = "~/Library/Python/3.10/bin/ansible-playbook"
+        command = "/Users/<user>/Library/Python/3.10/bin/ansible-playbook"
         args = ["lost", "playbook.yml", "--connection=local", "--extra-vars", json.dumps(self.context.env)]
         os.execve(command, args, env)  # Complete process replacement
 ```
 
 #### 2. Shell Script Execution (`services_development/dummy_context/deploy.sh:7`)
 ```bash
-ANSIBLE_STDOUT_CALLBACK=json_cb ~/Library/Python/3.10/bin/ansible-playbook playbook.yml --connection=local --extra-vars "${1}"
+ANSIBLE_STDOUT_CALLBACK=json_cb /Users/<user>/Library/Python/3.10/bin/ansible-playbook playbook.yml --connection=local --extra-vars "${1}"
 ```
 
 #### 3. Subprocess Management (`src/deploy/tasks.py:115-121`)
@@ -94,7 +94,7 @@ def get_steps_from_playbook(path_from_config: str) -> list[dict]:
 2. **Limited Event Granularity**: Only captures task start/complete events, missing host-level events, fact gathering, and detailed status information
 3. **No Historical Data**: Each deployment execution is isolated with no persistent history or cross-deployment analysis capabilities
 4. **Error Handling Complexity**: Manual mapping between Ansible result structures and fastDeploy step model in `build_task_output()`
-5. **Hardcoded Paths**: Direct references to specific Python installation paths (`~/Library/Python/3.10/bin/ansible-playbook`)
+5. **Hardcoded Paths**: Direct references to specific Python installation paths (`/Users/<user>/Library/Python/3.10/bin/ansible-playbook`)
 
 ### Benefits Analysis: ansible-runner vs Current Implementation
 

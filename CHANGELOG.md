@@ -64,7 +64,10 @@ Upgrading an installation from `0378583` (installed before every change below ex
   build base `/static/`, and the backend answers a missing path below `/static/` whose last
   segment has no file extension with `index.html`. Existing files are served as before, a missing
   file with an extension stays `404`, API routes are unchanged. `/` now redirects to `/static/`;
-  old bookmarks of `/static/index.html` lead to the start page.
+  old bookmarks of `/static/index.html` lead to the start page. A deployment page opened without
+  its row in the store loads the row with `GET /deployments/?limit=1&before_id=<id + 1>` (the
+  detail endpoint needs a service token); live events received meanwhile win, and a failed load
+  says so instead of "not found".
 
 ### Changed
 - Web interface: debug `console.log` output (router guard, deployment getter, websocket
@@ -107,7 +110,8 @@ Upgrading an installation from `0378583` (installed before every change below ex
 ### Fixed
 - Developer files: the outdated `commandlines.txt` (old `app.main:app` layout, pip-compile) and
   `.flake8` (the repository uses ruff) are removed; `.vscode/launch.json` starts
-  `deploy.entrypoints.fastapi_app:app` with `PYTHONPATH=src` and the Vite port 5173.
+  `deploy.entrypoints.fastapi_app:app` with `PYTHONPATH=src` and the Vite port 5173, after a
+  task in `.vscode/tasks.json` creates `frontend/dist`, which the app mounts at import.
 - `CLAUDE.md` describes the current test and development commands (just, honcho), Vitest instead
   of Jest and service registration through ops-control instead of Ansible playbooks.
 - `docs/security-review/` uses repository-relative paths and has an overview page in the
