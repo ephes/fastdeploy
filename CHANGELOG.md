@@ -133,7 +133,6 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
-
 - Deployment history flags invalid or repeated service filters and offers **Show all services**.
   Stale rows and paging controls stay hidden until a valid history is selected.
 - Web interface: the Services page always offers the **sync** button (administrators). It was
