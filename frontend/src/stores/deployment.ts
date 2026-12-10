@@ -62,7 +62,6 @@ export const useDeployments = defineStore("deployments", {
     getDeploymentsByService:
       (state) =>
       (serviceId?: number): DeploymentById => {
-        console.log("deployments: ", state.deployments);
         if (serviceId) {
           return Object.fromEntries(
             Object.entries(state.deployments).filter(

@@ -9,6 +9,9 @@ import { useSettings } from "./config";
 import { useServices } from "./service";
 import { useDeployments } from "./deployment";
 import { useWebsocketStore } from "./websocket";
+import { loginLocation } from "../navigation";
+
+export const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please log in again.";
 
 export const useAuth = defineStore("auth", () => {
   const pinia = getActivePinia();
@@ -210,12 +213,18 @@ export const useAuth = defineStore("auth", () => {
     },
     /**
      * Log out: end the session and go to the login page.
+     *
+     * With `expired`, the server ended the session (the websocket
+     * authentication was refused): the login page explains that, and
+     * logging in again returns to the page the user was on.
      */
-    logout() {
+    logout(options: { expired?: boolean } = {}) {
+      const router = state.router;
+      const returnTo: unknown = options.expired ? router?.currentRoute?.value?.fullPath : undefined;
       useAuth(pinia).endSession();
-      state.errorMessage = null;
-      if (state.router) {
-        state.router.push("/login")
+      state.errorMessage = options.expired ? SESSION_EXPIRED_MESSAGE : null;
+      if (router) {
+        router.push(options.expired ? loginLocation(typeof returnTo === "string" ? returnTo : null) : "/login");
       }
     },
   };

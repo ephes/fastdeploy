@@ -113,8 +113,8 @@ export function createWebsocketClient(): WebsocketClient {
         connection.onmessage = null;
         try {
           connection.close();
-        } catch (err) {
-          console.log("closing websocket failed: ", err);
+        } catch {
+          // already unusable: nothing left to close
         }
       }
     },
@@ -143,7 +143,6 @@ export function createWebsocketClient(): WebsocketClient {
         }
         return;
       }
-      console.log("Successfully connected to the echo websocket server..");
       const websocketStore = useWebsocketStore();
       websocketStore.handling = "on open";
       const connection: WebSocket = event.target as WebSocket;
@@ -233,8 +232,9 @@ export function createWebsocketClient(): WebsocketClient {
       } else {
         websocketStore.handling = "on authentication message";
         websocketStore.authentication = "authentication failure";
-        const auth = useAuth();
-        auth.logout();
+        // The server refuses the token: it expired (the server closes the
+        // socket at expiry, the reconnect then fails) or is no longer valid.
+        useAuth().logout({ expired: true });
       }
     },
     /**
@@ -322,7 +322,6 @@ export function createWebsocketClient(): WebsocketClient {
         return;
       }
       websocketStore.connection = readyState[this.connection.readyState];
-      console.log("connecting to websocket: ", this.connection);
 
       // register event listeners for the websocket connection
       const isCurrent = () => !this.disposed && generation === currentGeneration;
@@ -395,7 +394,6 @@ export function createWebsocketClient(): WebsocketClient {
     client.retryCount++;
     await new Promise((resolve) => setTimeout(resolve, 1000));
     if (client.disposed || generation !== closingGeneration) return;
-    console.log("Attempting to reconnect to websocket server: ", client.retryCount);
     client.initWebsocketConnection(websocketUrl, accessToken);
   }
 

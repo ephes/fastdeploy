@@ -13,6 +13,7 @@ import { useDeployments } from "./stores/deployment";
 import { useSteps } from "./stores/step";
 import { createPinia } from "pinia";
 import { routes } from './routes';
+import { requireLogin } from './navigation';
 
 const env: Environment = {
   MODE: import.meta.env.MODE || "development",
@@ -54,16 +55,7 @@ const router = createRouter({
   routes,
 });
 
-router.beforeEach((to, from) => {
-  const auth = useAuth();
-  console.log("beforeEach: ", auth.isAuthenticated, to, from);
-  if (!auth.isAuthenticated && to.name !== "login") {
-    // redirect to login if not authenticated
-    return { name: "login" };
-  } else {
-    return true;
-  }
-});
+router.beforeEach((to) => requireLogin(to, useAuth().isAuthenticated));
 
 const app = createApp(App);
 const pinia = createPinia();

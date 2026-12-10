@@ -8,6 +8,8 @@ import WebsocketStatus from './components/WebsocketStatus.vue';
 const router = useRouter();
 const authStore = useAuth();
 const route = useRoute();
+// lets logout() (also the one on session expiry) navigate to the login page
+authStore.router = router;
 /** Which of the two areas the current page belongs to. */
 const area = computed(() => route.path.startsWith('/deployments') ? 'deployments' : 'services');
 </script>
@@ -22,6 +24,7 @@ const area = computed(() => route.path.startsWith('/deployments') ? 'deployments
         <router-link to="/" :class="{ current: area === 'services' }">Services</router-link>
         <router-link :to="{name: 'deployment-list'}" :class="{ current: area === 'deployments' }">Deployments</router-link>
       </nav>
+      <button v-if="authStore.isAuthenticated" type="button" class="logout" @click="authStore.logout()">Log out</button>
     </header>
     <WebsocketStatus />
     <main>
@@ -106,6 +109,8 @@ const area = computed(() => route.path.startsWith('/deployments') ? 'deployments
   color: var(--ink);
 }
 
+.logout { margin-left: auto; }
+
 .signed-out .websocket,
 .signed-out .blink_me { display: none; }
 
@@ -118,6 +123,8 @@ const area = computed(() => route.path.startsWith('/deployments') ? 'deployments
     /* the nav row may use the full width, the indicator sits above it */
     margin-right: -5.5rem;
     margin-left: -0.75rem;
+    /* below the brand and the logout button */
+    order: 1;
   }
   .main-nav a { min-height: 2.75rem; }
 }

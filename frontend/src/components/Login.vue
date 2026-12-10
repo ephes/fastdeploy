@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuth } from '../stores/auth';
+import { afterLoginTarget } from '../navigation';
 
 const router = useRouter();
+const route = useRoute();
 const authStore = useAuth();
 const pending = ref(false);
 authStore.router = router;
@@ -14,7 +16,8 @@ async function login() {
   authStore.errorMessage = null;
   try {
     await authStore.login();
-    if (authStore.isAuthenticated) await router.push('/');
+    // back to the page the user came from, if it is one of ours
+    if (authStore.isAuthenticated) await router.push(afterLoginTarget(router, route.query.redirect));
   } finally {
     pending.value = false;
   }

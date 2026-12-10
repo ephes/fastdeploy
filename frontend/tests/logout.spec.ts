@@ -3,7 +3,7 @@ import { mount } from "@vue/test-utils";
 import { initPinia } from "./conftest";
 import ServiceList from "../src/components/ServiceList.vue";
 import WebsocketStatus from "../src/components/WebsocketStatus.vue";
-import { useAuth } from "../src/stores/auth";
+import { SESSION_EXPIRED_MESSAGE, useAuth } from "../src/stores/auth";
 import { useSettings } from "../src/stores/config";
 import { useServices } from "../src/stores/service";
 import { useDeployments } from "../src/stores/deployment";
@@ -491,16 +491,66 @@ describe("Logout", () => {
     socket.open();
     socket.receive(apiDeployment);
     const push = vi.fn();
-    authStore.router = { push };
+    authStore.router = { push, currentRoute: { value: { fullPath: "/deployments/7?tab=steps" } } };
 
     socket.receive({ type: "authentication", status: "failure" });
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(authStore.isAuthenticated).toBe(false);
-    expect(push).toHaveBeenCalledWith("/login");
+    expect(push).toHaveBeenCalledWith({ name: "login", query: { redirect: "/deployments/7?tab=steps" } });
+    expect(authStore.errorMessage).toBe(SESSION_EXPIRED_MESSAGE);
     expect(useDeployments().deployments).toStrictEqual({});
     expect(socket.closeCalls).toBe(1);
     expect(FakeWebSocket.instances.length).toBe(1);
+  });
+
+  it("explains a session that expired on the server and returns to the page after login", async () => {
+    const { authStore, socket } = await aliceSession();
+    const push = vi.fn();
+    authStore.router = { push, currentRoute: { value: { fullPath: "/services/1" } } };
+
+    // at expiry the server warns, then closes the socket ...
+    socket.receive({ type: "warning", detail: "Your session has expired." });
+    void socket.drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    // ... and refuses the old token on the reconnect
+    const reconnect = FakeWebSocket.instances[1];
+    reconnect.open();
+    expect(reconnect.sent).toStrictEqual([JSON.stringify({ access_token: "alice-token" })]);
+    reconnect.receive({ type: "authentication", status: "failure", detail: "access token verification failed" });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(authStore.isAuthenticated).toBe(false);
+    expect(authStore.websocketClient).toBe(null);
+    expect(authStore.errorMessage).toBe(SESSION_EXPIRED_MESSAGE);
+    expect(push).toHaveBeenCalledOnce();
+    expect(push).toHaveBeenCalledWith({ name: "login", query: { redirect: "/services/1" } });
+    expect(FakeWebSocket.instances.length).toBe(2);
+  });
+
+  it("does not keep an external page as return target on expiry", async () => {
+    const { authStore, socket } = await aliceSession();
+    const push = vi.fn();
+    authStore.router = { push, currentRoute: { value: { fullPath: "//evil.example/" } } };
+
+    socket.receive({ type: "authentication", status: "failure" });
+
+    expect(push).toHaveBeenCalledWith({ name: "login" });
+    expect(authStore.errorMessage).toBe(SESSION_EXPIRED_MESSAGE);
+  });
+
+  it("a deliberate logout shows no expiry notice and keeps no return target", async () => {
+    const { authStore, socket } = await aliceSession();
+    const push = vi.fn();
+    authStore.router = { push, currentRoute: { value: { fullPath: "/services/1" } } };
+    authStore.errorMessage = SESSION_EXPIRED_MESSAGE;
+
+    authStore.logout();
+
+    expect(authStore.isAuthenticated).toBe(false);
+    expect(authStore.errorMessage).toBe(null);
+    expect(socket.closeCalls).toBe(1);
+    expect(push).toHaveBeenCalledWith("/login");
   });
 
   it("drops http responses that arrive after logout", async () => {

@@ -37,6 +37,16 @@ Initial client setup and service inventory requests belong to the admitted login
 session. If logout or another login replaces it during setup, the retired task
 stops before taking the next step.
 
+The header's "Log out" button ends the session (token, password, stores) and
+closes the websocket. When the server refuses the session's token on the websocket
+(it closes the socket at token expiry; the reconnect is refused), the client logs
+out, the login page shows "Your session has expired. Please log in again." and
+the page the user was on becomes the login page's `redirect` parameter. The router
+guard does the same for any page opened without a session. After login the client
+follows `redirect` only to an internal path the router matches (no scheme or host,
+no `//`, backslashes or control characters, not the login page itself); anything
+else leads to the start page.
+
 Login uses labeled username/password fields with credential autocomplete. Enter in
 either field submits the form; one request runs at a time and failures are announced
 without clearing the inputs. Service details follow the current route and show

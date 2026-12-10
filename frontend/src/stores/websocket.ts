@@ -46,7 +46,6 @@ export const useWebsocketStore = defineStore("websocket", {
      * @returns {boolean}
      */
     isOnline: (state): boolean => {
-      console.log("is online? ", state.connection, state.authentication);
       return state.connection === "OPEN" && state.authentication === "authenticated";
     },
     /**

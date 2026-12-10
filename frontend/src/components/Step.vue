@@ -25,7 +25,6 @@ const stateLabels = { pending: "Waiting", running: "Running", success: "Done", f
 watchEffect(() => {
   //if (props.step.inProgress) {
   if (stepsStore.shouldScrollToStep(props.step)) {
-    console.log("scroll to: ", props.step.id, el.value);
     if (el.value) {
       el.value.scrollIntoView({ behavior: "smooth" });
     }

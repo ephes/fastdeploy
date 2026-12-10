@@ -31,8 +31,18 @@ Unreleased
 - `GET /livez` (and `HEAD`) is a liveness probe that answers `200` without login,
   database access or configuration values. `/docs` keeps working for the existing health
   checks; the switch order for consumers is in `docs/deployment.md`.
+- Web interface: a "Log out" button in the header ends the session and closes the websocket.
+  When the server ends the session (the websocket closes at token expiry and the reconnect is
+  refused), the login page says "Your session has expired. Please log in again." instead of
+  appearing without explanation.
+- Web interface: pages opened without a session, and the page open when the session expired,
+  are kept as `redirect` parameter of the login page; logging in returns there. Only internal
+  paths the router knows are followed; external, protocol-relative or backslash targets and
+  unknown paths lead to the start page.
 
 ### Changed
+- Web interface: debug `console.log` output (router guard, deployment getter, websocket
+  status and connection, step scrolling) is removed; warnings stay.
 - Password hashing calls `bcrypt` directly instead of the unmaintained passlib. Existing
   `$2a$`/`$2b$`/`$2y$` hashes keep verifying; passwords still count up to 72 bytes, and NUL
   characters or more than 4096 characters are still refused. A malformed stored hash is refused
