@@ -14,6 +14,7 @@ To install or update FastDeploy itself, run `just deploy-one fastdeploy` from th
 - PostgreSQL
 - Node.js and npm (for frontend development)
 - uv (for Python package management)
+- just (task runner; the mypy pre-commit hook runs `just typecheck`, so `just` and `uv` must be on `PATH`)
 
 ## Quick Start
 

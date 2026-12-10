@@ -58,7 +58,7 @@ The project uses pre-commit hooks configured in `.pre-commit-config.yaml`:
 - mypy runs `just typecheck` in the project environment (`PYTHONPATH=src uv run mypy src/deploy`).
 - Standard hooks (trailing whitespace, YAML/JSON/TOML validation)
 
-Run `pre-commit install` to set up hooks locally.
+Run `pre-commit install` to set up hooks locally; the mypy hook needs `just` and `uv` on `PATH`.
 
 ### Testing Guidelines
 - **Fixtures**: Use pytest-asyncio fixtures with explicit `loop_scope`
