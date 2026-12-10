@@ -158,9 +158,11 @@ it('recovers the interrupted global depth after a socket replacement and a filte
   }));
   const first = rows.slice(0, 50);
   let finishOld!: (rows: unknown[]) => void;
+  let finishFiltered!: (rows: unknown[]) => void;
   const get = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(rows.slice(50))
     .mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
-    .mockResolvedValueOnce([]).mockResolvedValueOnce(first)
+    .mockImplementationOnce(() => new Promise(resolve => { finishFiltered = resolve; }))
+    .mockResolvedValueOnce(first)
     .mockResolvedValueOnce([{ ...rows[50], finished: '2026-11-01T00:01:00Z' }]);
   store.client = { get } as any;
   const router = createRouter({ history: createMemoryHistory(), routes });
@@ -175,8 +177,12 @@ it('recovers the interrupted global depth after a socket replacement and a filte
   await router.push('/deployments?serviceId=8');
   connected = false;
   list.unmount();
+  finishFiltered([]);
   finishOld([]);
   await refresh;
+  await flushPromises();
+  expect(store.deployments[50]?.finished).toBeNull();
+  expect(store.historyBeforeId).toBeNull();
   expect(get).toHaveBeenCalledTimes(4);
   await store.restoreHistory(() => true);
   expect(get.mock.calls.slice(4)).toEqual([['deployments/?limit=50'], ['deployments/?limit=50&before_id=51']]);

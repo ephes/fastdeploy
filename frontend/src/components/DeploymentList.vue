@@ -23,7 +23,7 @@ const serviceId = computed(() => {
   return isId(id) && id <= POSTGRES_INTEGER_MAX ? id : null;
 });
 watch(serviceId, (id) => {
-  if (id === null) deploymentStore.invalidateHistoryFilter();
+  if (id === null) deploymentStore.resetHistoryWindow(null);
   else void deploymentStore.openHistory(id);
 }, { immediate: true });
 onUnmounted(() => { void deploymentStore.leaveHistory(); });

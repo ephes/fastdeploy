@@ -308,11 +308,11 @@ export const useDeployments = defineStore("deployments", {
         this.pendingFetches = this.pendingFetches.filter((pending) => pending !== changed);
       }
     },
-    invalidateHistoryFilter() {
+    resetHistoryWindow(serviceId: null | undefined) {
       if (this.historyRecovery) this.historyRecovery.needsGlobal = true;
       this.historyRestorePages = Math.max(this.historyRestorePages ?? 1, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE));
       this.historyGeneration++;
-      this.historyServiceId = null;
+      this.historyServiceId = serviceId;
       this.historyIds = [];
       this.historyBeforeId = null;
       this.historyHasMore = false;
@@ -330,7 +330,8 @@ export const useDeployments = defineStore("deployments", {
     },
     leaveHistory() {
       const recovery = this.historyRecovery;
-      if (this.historyServiceId === null || recovery?.needsGlobal) this.historyServiceId = undefined;
+      if (this.historyServiceId === undefined || (this.historyServiceId !== null && !recovery?.needsGlobal)) return;
+      this.resetHistoryWindow(undefined);
       if (recovery?.needsGlobal && recovery.ownsRefresh()) return this.restoreHistory(recovery.ownsRefresh);
     },
     /** Keep interrupted global recovery independent of the visible filter and cursor. */
@@ -419,7 +420,7 @@ export const useDeployments = defineStore("deployments", {
         const oldest = deployments.length === HISTORY_PAGE_SIZE ? deployments[deployments.length - 1].id : 0;
         const upper = beforeId;
         for (const deployment of Object.values(this.deployments)) {
-          if ((this.historyServiceId === undefined || deployment.serviceId === this.historyServiceId)
+          if ((requestedServiceId === undefined || deployment.serviceId === requestedServiceId)
               && deployment.id >= oldest && (upper === null || deployment.id < upper)
               && !present.has(deployment.id) && !changed.has(deployment.id)
               && !startedMeanwhile.has(deployment.id)) {
