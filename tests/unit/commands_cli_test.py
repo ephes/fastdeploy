@@ -174,7 +174,7 @@ def test_token_database_failure(commands_module, runner, monkeypatch, argv):
     result = runner.invoke(commands_module.cli, argv)
     assert result.exit_code == 2
     assert result.stdout == ""
-    assert result.stderr == "service token database operation failed (IntegrityError)\n"
+    assert result.stderr == "service token operation failed (IntegrityError)\n"
 
 
 def test_listservicetokens_empty(commands_module, runner, monkeypatch):
@@ -354,13 +354,16 @@ def test_createuser_refuses_bad_input(commands_module, runner, monkeypatch, entr
 def test_createuser_refuses_invalid_environment_hash(commands_module, runner, monkeypatch):
     monkeypatch.setenv("INITIAL_USER_NAME", "sample-bootstrap")
     monkeypatch.setenv("INITIAL_PASSWORD_HASH", "synthetic-invalid")
-    create = AsyncMock()
-    monkeypatch.setattr(commands_module, "createuser_async", create)
+    uow = MagicMock(users=SimpleNamespace(get=AsyncMock(side_effect=NoResultFound())), close=AsyncMock())
+    uow.__aenter__.return_value = uow
+    bus = SimpleNamespace(uow=uow, handle=AsyncMock())
+    monkeypatch.setattr(commands_module, "get_bus_for_cli", AsyncMock(return_value=bus))
     result = runner.invoke(commands_module.cli, ["createuser"])
     assert result.exit_code == 1
     assert result.stderr == "unusable INITIAL_PASSWORD_HASH\n"
     assert "synthetic-invalid" not in result.output
-    create.assert_not_called()
+    bus.handle.assert_not_called()
+    uow.close.assert_awaited_once()
 
 
 def test_createuser_failure_exits_nonzero(commands_module, runner, monkeypatch):
@@ -379,7 +382,7 @@ def test_createuser_failure_exits_nonzero(commands_module, runner, monkeypatch):
 
 def test_createuser_existing_user_succeeds_without_replacing_password(commands_module, runner, monkeypatch):
     monkeypatch.setenv("INITIAL_USER_NAME", "sample-existing")
-    new_hash = commands_module.get_password_hash("synthetic-password")
+    new_hash = "synthetic-unusable-secret"
     monkeypatch.setenv("INITIAL_PASSWORD_HASH", new_hash)
     existing = model.User(name="sample-existing", password="synthetic-original-hash")
     uow = MagicMock(users=SimpleNamespace(get=AsyncMock(return_value=existing)), close=AsyncMock())
@@ -405,6 +408,7 @@ def test_createuser_existing_user_succeeds_without_replacing_password(commands_m
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure_stage", [None, "lookup", "creation"])
 async def test_createuser_helper_dispatch_and_cleanup(commands_module, monkeypatch, failure_stage):
+    password_hash = commands_module.get_password_hash("synthetic-password")
     lookup_error = RuntimeError("synthetic lookup failure") if failure_stage == "lookup" else NoResultFound()
     uow = MagicMock(users=SimpleNamespace(get=AsyncMock(side_effect=lookup_error)), close=AsyncMock())
     uow.__aenter__.return_value = uow
@@ -421,14 +425,14 @@ async def test_createuser_helper_dispatch_and_cleanup(commands_module, monkeypat
     monkeypatch.setattr(commands_module, "get_bus_for_cli", AsyncMock(return_value=bus))
     if failure_stage:
         with pytest.raises(RuntimeError, match=f"synthetic {failure_stage} failure"):
-            await commands_module.createuser_async("sample-new", "synthetic-hash")
+            await commands_module.createuser_async("sample-new", password_hash)
     else:
-        assert await commands_module.createuser_async("sample-new", "synthetic-hash") is created
+        assert await commands_module.createuser_async("sample-new", password_hash) is created
     uow.users.get.assert_awaited_once_with("sample-new")
     if failure_stage == "lookup":
         bus.handle.assert_not_called()
     else:
-        bus.handle.assert_awaited_once_with(commands.CreateUser(username="sample-new", password_hash="synthetic-hash"))
+        bus.handle.assert_awaited_once_with(commands.CreateUser(username="sample-new", password_hash=password_hash))
     uow.close.assert_awaited_once_with()
 
 

@@ -132,9 +132,7 @@ is lost.
 ## listservicetokens / revokeservicetoken
 
 `listservicetokens` lists the issued service tokens with their id (`jti`),
-service, user, origin, expiry and revocation state. `revokeservicetoken <jti>`
-revokes a service token, so deployments can no longer be started with it. It
-exits with status 1 if no token with this id was issued. Inventory shows active tokens with their remaining days (rounded up),
+service, user, origin, expiry and revocation state. It shows active tokens with their remaining days (rounded up),
 expired tokens with their expiry time, and revoked tokens with their revocation time.
 Revocation takes precedence over expiry. Use `--service NAME` for an exact match and
 `--active` to omit expired and revoked records. Add `--json` for an array of metadata
@@ -143,9 +141,14 @@ nothing in text mode or `[]` in JSON. Neither format contains the JWT.
 
 For a rotation check, `--expiring-within DAYS` lists active tokens expiring within
 the next DAYS (inclusive) and exits with status 1 if any match, 0 otherwise.
-The service filter also applies. Listing, issuing, revoking and purging tokens
-report database failures on stderr and exit with status 2. Revocation success identifies the JTI, service, user and
-revocation time. Omitting the required JTI is a usage error (status 2).
+The service filter also applies.
+
+`revokeservicetoken <jti>` revokes a token and reports its JTI, service, user
+and revocation time. The command exits with status 1 for an unknown JTI.
+Omitting the required JTI is a usage error (status 2).
+
+Listing, issuing, revoking and purging tokens report database failures on stderr
+and exit with status 2.
 
 ```shell
 python commands.py listservicetokens
@@ -185,7 +188,7 @@ uv run python commands.py upgrade-history-indexes
 Creates a FastDeploy user interactively or from environment variables.
 
 Set both `INITIAL_USER_NAME` and `INITIAL_PASSWORD_HASH` to supply an existing
-bcrypt hash without prompting. An unusable hash exits with status 1 before database access.
+bcrypt hash without prompting. For a new account an unusable hash exits with status 1 before creation.
 Otherwise enter a username and type the same password twice at the terminal with echo
 disabled. Empty passwords, NUL characters and passwords longer than 4096 characters
 are refused. Database failures report only the exception class.

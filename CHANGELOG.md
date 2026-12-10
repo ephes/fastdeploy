@@ -39,6 +39,8 @@ Upgrading an installation from `0378583` (installed before every change below ex
   keyboard focus. Opening another deployment follows again. With reduced motion the
   page jumps instead of scrolling smoothly. One page-level watcher now does all step scrolling,
   so steps rendered together cause at most one jump.
+- Service-token inventory filters (`--service`, `--active`, `--expiring-within`) and JSON output
+  support rotation checks. Text rows identify expired tokens and show days remaining for active tokens.
 - `GET /deployments/` returns `result` per row: `running`, `succeeded`, `failed` or
   `incomplete`, counted in the page query itself (one statement, no query per deployment;
   rule: `model.deployment_result`; a failed step wins also while running). The web interface shows it in a new "Result" column
@@ -134,11 +136,9 @@ Upgrading an installation from `0378583` (installed before every change below ex
   still listed separately. An ordinary click never forces the sync: removals the server refuses
   show the deletion proposal with its own **force sync** confirmation, as before. While a sync
   runs the button reads "Syncing…" and stays disabled.
-- `createuser` confirms interactive passwords and rejects unusable bootstrap hashes.
+- `createuser` confirms interactive passwords and rejects unusable hashes for new accounts.
   Application and CLI database engines hide statement parameters in diagnostics.
-- The service-token inventory identifies expired tokens and supports service, active
-  and expiry-window filters, JSON output and rotation-check exit status. Token commands
-  report database failures with status 2.
+- Token commands report database failures with status 2.
 - Developer files: the outdated `commandlines.txt` (old `app.main:app` layout, pip-compile) and
   `.flake8` (the repository uses ruff) are removed; `.vscode/launch.json` starts
   `deploy.entrypoints.fastapi_app:app` with `PYTHONPATH=src` and the Vite port 5173, after a

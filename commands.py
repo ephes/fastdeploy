@@ -65,6 +65,10 @@ CWD = str(Path(__file__).parent.resolve())
 cli = typer.Typer(pretty_exceptions_show_locals=False)
 
 
+class UnusablePasswordHash(ValueError):
+    pass
+
+
 async def createuser_async(username, password_hash) -> events.UserCreated | None:
     bus = await get_bus_for_cli()
 
@@ -83,6 +87,8 @@ async def createuser_async(username, password_hash) -> events.UserCreated | None
             else:
                 return None
 
+        if not password_hash_usable(password_hash):
+            raise UnusablePasswordHash
         handle_user_created = UserCreatedHandler()
         bus.event_handlers[events.UserCreated].append(handle_user_created)
         cmd = commands.CreateUser(username=username, password_hash=password_hash)
@@ -128,20 +134,19 @@ def createuser():
     except KeyError:
         username = Prompt.ask("Enter username", default=os.environ.get("USER", "fastdeploy"))
         password_hash = _prompt_password_hash()
-    else:
-        if not password_hash_usable(password_hash):
-            typer.echo("unusable INITIAL_PASSWORD_HASH", err=True)
-            sys.exit(1)
     typer.echo(f"creating user {username}")
     try:
         user_created = asyncio.run(createuser_async(username, password_hash))
+    except UnusablePasswordHash:
+        typer.echo("unusable INITIAL_PASSWORD_HASH", err=True)
+        sys.exit(1)
     except Exception as exc:
         typer.echo(f"failed to create user ({type(exc).__name__})", err=True)
         sys.exit(1)
     if user_created is None:
         typer.echo(f"user {username} already exists")
     else:
-        typer.echo(f"created: {user_created.name}")
+        typer.echo(f"created: {user_created}")
 
 
 async def _password_rows() -> list[tuple[int, object]]:
@@ -276,8 +281,8 @@ async def _listservicetokens():
         await bus.uow.close()
 
 
-def _token_database_error(exc: Exception) -> Never:
-    typer.echo(f"service token database operation failed ({type(exc).__name__})", err=True)
+def _token_operation_error(exc: Exception) -> Never:
+    typer.echo(f"service token operation failed ({type(exc).__name__})", err=True)
     sys.exit(2)
 
 
@@ -294,7 +299,7 @@ def listservicetokens(
     try:
         tokens = asyncio.run(_listservicetokens())
     except Exception as exc:
-        _token_database_error(exc)
+        _token_operation_error(exc)
     now = datetime.now(timezone.utc)
     matched = False
     rows = []
@@ -363,7 +368,7 @@ def issueservicetoken(
     Only the token is written to stdout (so scripts can capture it); its id
     (jti) and expiry go to stderr. Revoke it with "revokeservicetoken <jti>".
     Exits with code 1 if the user or service does not exist or --days is
-    outside 1..SERVICE_TOKEN_MAX_EXPIRE_DAYS.
+    outside 1..SERVICE_TOKEN_MAX_EXPIRE_DAYS. Database failures exit with code 2.
     """
     try:
         token, record = asyncio.run(_issueservicetoken(service, origin, user, days))
@@ -371,7 +376,7 @@ def issueservicetoken(
         typer.echo(f"service token not issued: {e}", err=True)
         sys.exit(1)
     except Exception as exc:
-        _token_database_error(exc)
+        _token_operation_error(exc)
     typer.echo(
         f"issued service token {record.jti} (service {record.service}, user {record.user}, "
         f"origin {record.origin}) expiring {record.expires_at.isoformat()}",
@@ -399,7 +404,7 @@ def revokeservicetoken(jti: str):
         rprint(f"[red]service token {jti} not found[/red]")
         sys.exit(1)
     except Exception as exc:
-        _token_database_error(exc)
+        _token_operation_error(exc)
     rprint(f"revoked service token {jti} (service {token.service}, user {token.user}) at {token.revoked_at}")
 
 
@@ -429,7 +434,7 @@ def purgeservicetokens(
     try:
         deleted = asyncio.run(_purgeservicetokens(retention_days))
     except Exception as exc:
-        _token_database_error(exc)
+        _token_operation_error(exc)
     rprint(f"deleted {deleted} service token record(s) expired or revoked more than {retention_days} days ago")
 
 

@@ -13,7 +13,8 @@ async def test_repeated_bootstrap_preserves_user_and_password(database):
     )
     commands_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(commands_module)
-    created = await commands_module.createuser_async("sample-repeat", "synthetic-original-hash")
+    password_hash = commands_module.get_password_hash("synthetic-password")
+    created = await commands_module.createuser_async("sample-repeat", password_hash)
     assert created.name == "sample-repeat"
     assert await commands_module.createuser_async("sample-repeat", "synthetic-replacement-hash") is None
 
@@ -23,6 +24,6 @@ async def test_repeated_bootstrap_preserves_user_and_password(database):
             users = await uow.users.list()
             assert len(users) == 1
             assert users[0].name == "sample-repeat"
-            assert users[0].password == "synthetic-original-hash"
+            assert users[0].password == password_hash
     finally:
         await bus.uow.close()
