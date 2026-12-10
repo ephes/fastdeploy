@@ -34,6 +34,17 @@ nav:
   - Test Dummy Service: test-dummy.md
   - Security: systemd-hardening.md
   - Dependency security: dependency-security.md
+  - Security review 2025:
+      - Overview: security-review/index.md
+      - 01 Secrets in environment variables: security-review/01-secrets-environment-variables.md
+      - 02 Process isolation: security-review/02-process-isolation-systemd.md
+      - 03 JWT token security: security-review/03-jwt-token-security.md
+      - 04 Remote deployment keys: security-review/04-remote-deployment-keys.md
+      - 05 API design: security-review/05-api-design-issues.md
+      - 06 WebSocket token expiry: security-review/06-websocket-token-expiry.md
+      - 07 Concurrency and queuing: security-review/07-concurrency-queuing-strategy.md
+      - 08 Ansible integration: security-review/08-ansible-integration.md
+      - 09 Observability: security-review/09-observability-monitoring.md
 
 plugins:
   - render_swagger

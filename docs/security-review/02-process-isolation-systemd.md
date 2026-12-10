@@ -12,7 +12,7 @@
 
 The security concern is **factually correct**. The current deployment isolation relies primarily on user separation with minimal additional constraints:
 
-1. **Process Execution** (`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:110-121`):
+1. **Process Execution** (`src/deploy/tasks.py:110-121`):
    ```python
    sudo_command = f"sudo -u {settings.sudo_user}"
    deploy_command = str(settings.services_root / self.deploy_script)
@@ -27,7 +27,7 @@ The security concern is **factually correct**. The current deployment isolation 
    )
    ```
 
-2. **Sudo Configuration** (`/Users/jochen/projects/fastdeploy/ansible/fastdeploy_sudoers.template.j2:1-4`):
+2. **Sudo Configuration** (`ansible/fastdeploy_sudoers.template.j2:1-4`):
    ```
    deploy ALL = (root) NOPASSWD:SETENV: {{ services_path }}/fastdeploy/deploy.sh
    Cmnd_Alias RESTART_CMDS = /usr/bin/systemctl start deploy, /usr/bin/systemctl stop deploy
@@ -58,23 +58,23 @@ The security concern is **factually correct**. The current deployment isolation 
 
 ### Primary Issues
 
-1. **`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:110-121`**:
+1. **`src/deploy/tasks.py:110-121`**:
    - Direct subprocess execution with minimal isolation
    - No systemd sandboxing features used
    - Full system access available to deployment processes
 
-2. **`/Users/jochen/projects/fastdeploy/ansible/fastdeploy_sudoers.template.j2:1`**:
+2. **`ansible/fastdeploy_sudoers.template.j2:1`**:
    - Sudoers configuration allows SETENV, enabling environment variable manipulation
    - No additional restrictions on process capabilities
 
-3. **Deployment Scripts** (e.g., `/Users/jochen/projects/fastdeploy/services_development/single_cast_hosting/deploy.py:42`):
+3. **Deployment Scripts** (e.g., `services_development/single_cast_hosting/deploy.py:42`):
    - Scripts execute with full user privileges
    - Ansible playbooks run with extensive system access
    - No constraint on resource usage or system interactions
 
 ### Configuration Dependencies
 
-4. **Ansible Playbooks** (e.g., `/Users/jochen/projects/fastdeploy/services_development/single_cast_hosting/playbook.yml`):
+4. **Ansible Playbooks** (e.g., `services_development/single_cast_hosting/playbook.yml`):
    - Create system users and databases
    - Manage systemd services
    - Modify system configuration files

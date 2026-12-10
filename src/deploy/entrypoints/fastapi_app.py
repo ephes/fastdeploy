@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager, suppress
 from typing import Any
@@ -11,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketState
 
@@ -160,12 +162,31 @@ async def private_responses(request: Request, call_next: Callable[[Request], Awa
     return response
 
 
-app.mount("/static", StaticFiles(directory="frontend/dist"), name="static")
+class FrontendFiles(StaticFiles):
+    """The built web interface; its client-side pages are answered with index.html.
+
+    The interface's router runs below /static/, so reloading or bookmarking a page
+    such as /static/deployments/5 asks for a path that is no file. A missing path
+    whose last segment has no file extension gets index.html, and the router shows
+    the page. A missing file with an extension (an asset) stays a 404. API routes
+    are outside this mount and unaffected.
+    """
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as exc:
+            if exc.status_code != 404 or os.path.splitext(os.path.basename(path))[1]:
+                raise
+        return await super().get_response("index.html", scope)
+
+
+app.mount("/static", FrontendFiles(directory="frontend/dist"), name="static")
 
 
 @app.get("/")
 async def redirect_typer():
-    return RedirectResponse("/static/index.html")
+    return RedirectResponse("/static/")
 
 
 @app.api_route(LIVENESS_PATH, methods=["GET", "HEAD"], include_in_schema=False)

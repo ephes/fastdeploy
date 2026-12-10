@@ -15,7 +15,7 @@ Review feedback indicates that fastDeploy lacks a concrete key strategy for remo
 
 Based on codebase analysis, fastDeploy's current SSH authentication approach is minimal:
 
-1. **SSH Agent Forwarding** (`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:49-50`):
+1. **SSH Agent Forwarding** (`src/deploy/tasks.py:49-50`):
    ```python
    if ssh_auth_sock := os.environ.get("SSH_AUTH_SOCK"):
        environment["SSH_AUTH_SOCK"] = ssh_auth_sock
@@ -23,18 +23,18 @@ Based on codebase analysis, fastDeploy's current SSH authentication approach is 
 
 2. **Ansible Configuration** (multiple inventory files):
    ```yaml
-   # /Users/jochen/projects/fastdeploy/services_development/single_cast_hosting/inventory/hosts.yml:3-4
+   # services_development/single_cast_hosting/inventory/hosts.yml:3-4
    ansible_connection: ssh
    ansible_ssh_user: root
    ```
 
-3. **Architecture Documentation** (`/Users/jochen/projects/fastdeploy/docs/architecture.md:395-399`):
+3. **Architecture Documentation** (`docs/architecture.md:395-399`):
    - No SSH keys stored in the application
    - Deployment scripts receive JWT tokens for API authentication
    - SSH_AUTH_SOCK environment variable passed through if available
    - Relies on host system SSH configuration
 
-4. **Security Guidelines** (`/Users/jochen/projects/fastdeploy/CLAUDE.md:116-119`):
+4. **Security Guidelines** (`CLAUDE.md:116-119`):
    - fastDeploy manages root SSH keys for target systems
    - Never expose or log SSH keys
    - Use secure storage for credentials

@@ -1,7 +1,0 @@
-[flake8]
-statistics = True
-max-line-length = 119
-extend-ignore =
-    D203,
-    W503
-exclude = frontend,.git

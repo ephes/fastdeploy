@@ -220,10 +220,6 @@ async def test_delete_service_happy(app, service_in_db, valid_access_token_in_db
         with pytest.raises((NoResultFound, StopIteration, RuntimeError)):
             await uow.services.get(service_in_db.id)
 
-    # FIXME: make sure deployments for this service are also removed
-    # maybe just listen to the service delete event and run cleanup
-    # function etc...
-
 
 async def test_sync_services_without_authentication(app):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

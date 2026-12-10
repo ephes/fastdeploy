@@ -26,6 +26,20 @@ Development defaults to `http://localhost:8000` and
 `ws://localhost:8000/deployments/ws`, with `VITE_API_BASE_DEV` and
 `VITE_WEBSOCKET_URL_DEV` available as overrides in any nonproduction Vite mode.
 
+## Addresses, reloads and bookmarks
+
+FastDeploy serves the interface below `/static/`: the production build uses
+`vite build --base=/static/` and the router's history runs on that base
+(`import.meta.env.BASE_URL`; the development server keeps `/`). Every page has its
+own address, for example `/static/deployments/5`, `/static/services/3` or
+`/static/deployments?serviceId=7`, and reloading, bookmarking or sharing it opens
+the same page. The backend answers a missing path below `/static/` whose last segment
+has no file extension with `index.html` and the router shows the page; existing files
+are served as before, and a missing file with an extension (such as an old asset)
+stays `404`. API routes such as `/deployments` are outside `/static/` and unchanged.
+`/` redirects to `/static/`, and old bookmarks of `/static/index.html` lead to the
+start page.
+
 ## Login and detail pages
 
 The login session belongs to the configured API base and WebSocket URL. Changing
@@ -50,10 +64,8 @@ closes the websocket. When the server refuses the session's token on the websock
 (it closes the socket at token expiry; the reconnect is refused), the client logs
 out, the login page shows "Your session has expired. Please log in again." and
 the page the user was on becomes the login page's `redirect` parameter. The router
-guard does the same when in-app navigation reaches a matched page without a session
-(the entry document `/static/index.html` matches no route and keeps no target).
-FastDeploy serves the interface only from `/static/index.html`, so a deep link opened
-directly from outside the app is not served by the backend. After login the client
+guard does the same when a matched page is reached without a session, also when it
+was opened directly from a bookmark or link (an unknown path keeps no target). After login the client
 follows `redirect` only to an internal path the router matches (no scheme or host,
 no `//`, backslashes or control characters, not the login page itself); anything
 else leads to the start page.
@@ -97,7 +109,7 @@ view/route where the launch began. Leaving the view (including navigating away
 and back or changing its query) retires that navigation intent. A late confirmed
 deployment remains in the store without redirecting or retrying the launch.
 
-Service history links use `/deployments?serviceId=7`. Reloading, sharing and browser
+Service history links use `/static/deployments?serviceId=7`. Reloading, sharing and browser
 back/forward retain the filter. Each filter change requests a new bounded page from the newest deployments;
 older responses are retired and the previous cursor is never sent for that refresh.
 

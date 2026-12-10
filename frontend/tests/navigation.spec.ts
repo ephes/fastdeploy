@@ -1,9 +1,10 @@
 import { vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router';
 import App from '../src/App.vue';
 import Login from '../src/components/Login.vue';
+import { routes } from '../src/routes';
 import { afterLoginTarget, internalRedirect, loginLocation, requireLogin } from '../src/navigation';
 import { SESSION_EXPIRED_MESSAGE, useAuth } from '../src/stores/auth';
 
@@ -25,6 +26,7 @@ function makeRouter() {
 }
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -73,11 +75,37 @@ describe('loginLocation and requireLogin', () => {
     expect(router.currentRoute.value.query).toStrictEqual({ redirect: '/deployments/7?tab=steps' });
   });
 
-  it('keeps no return target for an unmatched entry location', async () => {
+  it('keeps no return target for an unmatched location', async () => {
     setActivePinia(createPinia());
     const router = makeRouter();
-    await router.push('/static/index.html');
+    await router.push('/no-such-page');
     expect(router.currentRoute.value.fullPath).toBe('/login');
+  });
+
+  it('leads bookmarks of the former entry document to the start page', async () => {
+    setActivePinia(createPinia());
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    router.beforeEach(to => requireLogin(to, useAuth().isAuthenticated));
+    await router.push('/index.html');
+    expect(router.currentRoute.value.fullPath).toBe('/login');
+    useAuth().accessToken = 'synthetic-token';
+    await router.push('/index.html');
+    expect(router.currentRoute.value.fullPath).toBe('/');
+  });
+
+  it('runs the web history below the build base', async () => {
+    setActivePinia(createPinia());
+    useAuth().accessToken = 'synthetic-token';
+    window.history.replaceState(null, '', '/static/deployments/5?tab=steps');
+    const history = createWebHistory('/static/');
+    expect(history.location).toBe('/deployments/5?tab=steps');
+    const router = createRouter({ history, routes });
+    router.beforeEach(to => requireLogin(to, useAuth().isAuthenticated));
+    await router.push(history.location);
+    expect(router.currentRoute.value.name).toBe('deployment-detail');
+    expect(router.currentRoute.value.params).toStrictEqual({ id: '5' });
+    expect(router.resolve({ name: 'deployment-list', query: { serviceId: '7' } }).href)
+      .toBe('/static/deployments?serviceId=7');
   });
 
   it('lets a signed-in user through', async () => {

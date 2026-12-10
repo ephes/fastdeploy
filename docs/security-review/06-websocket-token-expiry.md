@@ -169,7 +169,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: UUID, bus: Bus = D
 
 ### Visual UX Impact
 
-**File**: `/frontend/src/components/WebsocketStatus.vue`
+**File**: `frontend/src/components/WebsocketStatus.vue`
 
 The WebSocket status component shows binary online/offline state:
 ```vue
@@ -343,7 +343,7 @@ async refreshToken(): Promise<string> {
 
 ### 3. Enhanced WebSocket Status Component
 
-**File**: `/frontend/src/components/WebsocketStatus.vue` - Add expiring state:
+**File**: `frontend/src/components/WebsocketStatus.vue` - Add expiring state:
 
 ```vue
 <template>

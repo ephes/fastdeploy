@@ -13,12 +13,12 @@
 The security concern is **factually correct**. The current JWT implementation exhibits the following characteristics:
 
 #### 1. Symmetric Key Algorithm (HS256)
-**Location**: `/Users/jochen/projects/fastdeploy/src/deploy/config.py:16`
+**Location**: `src/deploy/config.py:16`
 ```python
 token_sign_algorithm: str = "HS256"
 ```
 
-**Location**: `/Users/jochen/projects/fastdeploy/src/deploy/auth.py:53,64-68`
+**Location**: `src/deploy/auth.py:53,64-68`
 ```python
 # Token creation
 encoded_jwt = jwt.encode(to_encode, settings.secret_key, algorithm=settings.token_sign_algorithm)
@@ -32,12 +32,12 @@ return jwt.decode(
 ```
 
 #### 2. Single Secret Key Management
-**Location**: `/Users/jochen/projects/fastdeploy/src/deploy/config.py:20`
+**Location**: `src/deploy/config.py:20`
 ```python
 secret_key: str = Field(...)  # Required from environment
 ```
 
-**Location**: `/Users/jochen/projects/fastdeploy/ansible/env.template.j2:1`
+**Location**: `ansible/env.template.j2:1`
 ```
 SECRET_KEY={{ fastdeploy_secret_key }}
 ```
@@ -45,12 +45,12 @@ SECRET_KEY={{ fastdeploy_secret_key }}
 #### 3. Missing JWT Security Claims
 Analysis of current token payloads shows absence of recommended JWT security claims:
 
-**User Token Payload** (`/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/users.py:44-46`):
+**User Token Payload** (`src/deploy/entrypoints/routers/users.py:44-46`):
 ```python
 payload={"user": user.name, "type": "user"}  # Missing: aud, nbf, jti
 ```
 
-**Service Token Payload** (`/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/users.py:59-64`):
+**Service Token Payload** (`src/deploy/entrypoints/routers/users.py:59-64`):
 ```python
 payload = {
     "type": "service",
@@ -60,7 +60,7 @@ payload = {
 }  # Missing: aud, nbf, jti
 ```
 
-**Deployment Token Payload** (`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:36-40`):
+**Deployment Token Payload** (`src/deploy/tasks.py:36-40`):
 ```python
 payload = {
     "type": "deployment",
@@ -71,7 +71,7 @@ payload = {
 #### 4. JWT Library Capabilities
 
 Historical assessment below: JWT handling now uses PyJWT with HMAC only; see [authentication](../auth.md).
-**Location**: `/Users/jochen/projects/fastdeploy/pyproject.toml:20`
+**Location**: `pyproject.toml:20`
 ```toml
 "python-jose[cryptography]>=3.3.0"
 ```
@@ -109,21 +109,21 @@ The `python-jose[cryptography]` library supports:
 ## Current JWT Implementation Details
 
 ### Token Creation Functions
-- **Location**: `/Users/jochen/projects/fastdeploy/src/deploy/auth.py:39-54`
+- **Location**: `src/deploy/auth.py:39-54`
 - **Algorithm**: HS256 (symmetric)
 - **Key Source**: Environment variable `SECRET_KEY`
 - **Claims**: Only `exp` (expiration) + custom claims
 
 ### Token Verification Functions
-- **Location**: `/Users/jochen/projects/fastdeploy/src/deploy/auth.py:57-68`
+- **Location**: `src/deploy/auth.py:57-68`
 - **Verification**: Signature + expiration only
 - **Missing Validations**: audience, not-before, issuer, JWT ID
 
 ### Token Usage Points
-1. **User Authentication**: `/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/users.py:32-47`
-2. **Service Tokens**: `/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/users.py:56-67`
-3. **Deployment Tokens**: `/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:35-40`
-4. **WebSocket Authentication**: `/Users/jochen/projects/fastdeploy/src/deploy/adapters/websocket.py`
+1. **User Authentication**: `src/deploy/entrypoints/routers/users.py:32-47`
+2. **Service Tokens**: `src/deploy/entrypoints/routers/users.py:56-67`
+3. **Deployment Tokens**: `src/deploy/tasks.py:35-40`
+4. **WebSocket Authentication**: `src/deploy/adapters/websocket.py`
 
 ## Proposed Asymmetric Signing Implementation
 
@@ -171,7 +171,7 @@ def create_access_token_v2(
 
 ### 2. JWKS Implementation
 
-**JWKS Endpoint** (new file: `/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/jwks.py`):
+**JWKS Endpoint** (new file: `src/deploy/entrypoints/routers/jwks.py`):
 ```python
 @router.get("/.well-known/jwks.json")
 async def get_jwks():

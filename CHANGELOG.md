@@ -58,8 +58,13 @@ Upgrading an installation from `0378583` (installed before every change below ex
   for the page open when the session expired, the login page keeps that page as `redirect`
   parameter; logging in returns there. Only internal paths the router knows are followed;
   external, protocol-relative or backslash targets and unknown paths lead to the start page.
-  Opening such a link directly from outside still needs server support: FastDeploy serves the
-  interface only from `/static/index.html`.
+- Web interface: every page has its own address below `/static/` (for example
+  `/static/deployments/5` or `/static/deployments?serviceId=7`), and reloading, bookmarking or
+  sharing it opens the same page, also as the login `redirect` target. The router runs on the
+  build base `/static/`, and the backend answers a missing path below `/static/` whose last
+  segment has no file extension with `index.html`. Existing files are served as before, a missing
+  file with an extension stays `404`, API routes are unchanged. `/` now redirects to `/static/`;
+  old bookmarks of `/static/index.html` lead to the start page.
 
 ### Changed
 - Web interface: debug `console.log` output (router guard, deployment getter, websocket
@@ -100,6 +105,13 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Developer files: the outdated `commandlines.txt` (old `app.main:app` layout, pip-compile) and
+  `.flake8` (the repository uses ruff) are removed; `.vscode/launch.json` starts
+  `deploy.entrypoints.fastapi_app:app` with `PYTHONPATH=src` and the Vite port 5173.
+- `CLAUDE.md` describes the current test and development commands (just, honcho), Vitest instead
+  of Jest and service registration through ops-control instead of Ansible playbooks.
+- `docs/security-review/` uses repository-relative paths and has an overview page in the
+  documentation navigation that names a status only where a commit records it.
 - Resolve three frontend development dependency audit findings by updating glob to
   14.0.9, minimatch to 11.0.12 and ws to 8.23.1.
 - Serialize manual service deletion with inventory sync to keep concurrent deletion from rolling back sync updates.

@@ -16,7 +16,7 @@ Security review has identified several API design issues that violate RESTful pr
 **Claim**: "PUT /deployments/finish/ (no id) and inconsistent auth"
 
 **Analysis**: ✅ **CONFIRMED**
-- **Location**: `/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/deployments.py:60-77`
+- **Location**: `src/deploy/entrypoints/routers/deployments.py:60-77`
 - **Current Implementation**:
   ```python
   @router.put("/finish/")
@@ -34,9 +34,9 @@ Security review has identified several API design issues that violate RESTful pr
 
 **Analysis**: ✅ **CONFIRMED**
 - **GET /deployments/** (list): Uses user token (`get_current_active_user`)
-  - Location: `/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/deployments.py:25`
+  - Location: `src/deploy/entrypoints/routers/deployments.py:25`
 - **GET /deployments/{deployment_id}** (details): Uses service token (`get_current_active_service`)
-  - Location: `/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/deployments.py:34-58`
+  - Location: `src/deploy/entrypoints/routers/deployments.py:34-58`
 
 **Authentication Summary Table** (from documentation):
 | Endpoint | Required Token Type |
@@ -50,7 +50,7 @@ Security review has identified several API design issues that violate RESTful pr
 **Claim**: "Step event schema is under-specified for replays & UIs. You have states and messages, but no timestamps/sequence or percent."
 
 **Analysis**: ✅ **PARTIALLY CONFIRMED**
-- **Current Step Schema** (`/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/helper_models.py:10-26`):
+- **Current Step Schema** (`src/deploy/entrypoints/helper_models.py:10-26`):
   ```python
   class StepBase(BaseModel):
       name: str
@@ -75,8 +75,8 @@ Security review has identified several API design issues that violate RESTful pr
 **Claim**: "You expose DELETE /services/{id} while saying services are not modifiable via API and FS is source of truth."
 
 **Analysis**: ✅ **CONFIRMED SEMANTIC INCONSISTENCY**
-- **DELETE Endpoint**: `/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/services.py:33-43`
-- **Handler Implementation**: `/Users/jochen/projects/fastdeploy/src/deploy/service_layer/handlers.py:21-27`
+- **DELETE Endpoint**: `src/deploy/entrypoints/routers/services.py:33-43`
+- **Handler Implementation**: `src/deploy/service_layer/handlers.py:21-27`
   ```python
   async def delete_service(command: commands.DeleteService, uow: AbstractUnitOfWork):
       async with uow:
@@ -85,7 +85,7 @@ Security review has identified several API design issues that violate RESTful pr
           service.delete()  # Records ServiceDeleted event
           await uow.commit()
   ```
-- **Filesystem Sync Logic**: `/Users/jochen/projects/fastdeploy/src/deploy/domain/model.py:372-401`
+- **Filesystem Sync Logic**: `src/deploy/domain/model.py:372-401`
   - Services are synced FROM filesystem TO database
   - Database services not in filesystem are automatically deleted during sync
   - This creates a contradiction: manual DELETE vs automatic sync deletion

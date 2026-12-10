@@ -6,7 +6,7 @@
       "request": "launch",
       "reAttach": true,
       "name": "Launch via Firefox",
-      "url": "http://localhost:3000",
+      "url": "http://localhost:5173",
       "webRoot": "${workspaceFolder}/frontend"
     },
     {
@@ -15,16 +15,17 @@
       "runtimeArgs": ["run", "dev"],
       "runtimeExecutable": "npm",
       "skipFiles": ["<node_internals>/**"],
-      "type": "pwa-node",
+      "type": "node",
       "cwd": "${workspaceFolder}/frontend"
     },
     {
       "name": "Python: FastAPI",
-      "type": "python",
+      "type": "debugpy",
       "request": "launch",
       "module": "uvicorn",
       "cwd": "${workspaceFolder}",
-      "args": ["app.main:app"]
+      "env": { "PYTHONPATH": "${workspaceFolder}/src" },
+      "args": ["deploy.entrypoints.fastapi_app:app", "--reload"]
     }
   ]
 }

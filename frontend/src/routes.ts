@@ -18,5 +18,7 @@ export const routes = [
     component: DeploymentDetail,
   },
   { path: "/login", name: "login", component: Login },
+  // Bookmarks of the former entry document /static/index.html lead to the start page.
+  { path: "/index.html", redirect: "/" },
 ];
 

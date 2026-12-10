@@ -31,8 +31,8 @@
 ### Current Implementation Analysis
 
 #### 1. Deployment Execution Model
-- **File**: `/Users/jochen/projects/fastdeploy/src/deploy/domain/model.py` (lines 375-385)
-- **File**: `/Users/jochen/projects/fastdeploy/src/deploy/tasks.py` (lines 20-22)
+- **File**: `src/deploy/domain/model.py` (lines 375-385)
+- **File**: `src/deploy/tasks.py` (lines 20-22)
 
 ```python
 def start_deployment_task(self, service: Service):
@@ -50,8 +50,8 @@ def run_deploy(environment):  # pragma no cover
 **Key Finding**: Every deployment request immediately spawns a new subprocess via `subprocess.Popen()` with **no concurrency limits whatsoever**.
 
 #### 2. Request Processing Flow
-- **File**: `/Users/jochen/projects/fastdeploy/src/deploy/entrypoints/routers/deployments.py` (lines 79-116)
-- **File**: `/Users/jochen/projects/fastdeploy/src/deploy/service_layer/handlers.py` (lines 65-100)
+- **File**: `src/deploy/entrypoints/routers/deployments.py` (lines 79-116)
+- **File**: `src/deploy/service_layer/handlers.py` (lines 65-100)
 
 ```python
 @router.post("/")
@@ -67,7 +67,7 @@ async def start_deployment(command: commands.StartDeployment, uow: AbstractUnitO
 **Key Finding**: The message bus processes deployment commands immediately with no queuing or rate limiting.
 
 #### 3. Current "Queue" Implementation
-- **File**: `/Users/jochen/projects/fastdeploy/src/deploy/service_layer/messagebus.py` (lines 29-38)
+- **File**: `src/deploy/service_layer/messagebus.py` (lines 29-38)
 
 ```python
 async def handle(self, message: Message):
@@ -84,7 +84,7 @@ async def handle(self, message: Message):
 **Finding**: **NONE EXIST**. No worker pool, no job queue, no background task system.
 
 #### 5. No Concurrency Configuration
-- **File**: `/Users/jochen/projects/fastdeploy/src/deploy/config.py`
+- **File**: `src/deploy/config.py`
 **Finding**: No configuration settings for concurrency limits, worker pools, or queue parameters.
 
 ## Impact Assessment

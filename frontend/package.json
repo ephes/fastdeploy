@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build --base=/static",
+    "build": "vue-tsc --noEmit && vite build --base=/static/",
     "serve": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

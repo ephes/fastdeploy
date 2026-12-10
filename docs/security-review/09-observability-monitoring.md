@@ -11,9 +11,9 @@
 The fastDeploy project currently has **basic logging infrastructure** but lacks structured logging and comprehensive observability:
 
 **Current Logging Files and Usage:**
-- `/Users/jochen/projects/fastdeploy/src/deploy/service_layer/handlers.py:10` - Standard logger initialization
-- `/Users/jochen/projects/fastdeploy/src/deploy/service_layer/messagebus.py:9` - Standard logger initialization
-- `/Users/jochen/projects/fastdeploy/src/deploy/adapters/websocket_eventpublisher.py:6` - Standard logger initialization
+- `src/deploy/service_layer/handlers.py:10` - Standard logger initialization
+- `src/deploy/service_layer/messagebus.py:9` - Standard logger initialization
+- `src/deploy/adapters/websocket_eventpublisher.py:6` - Standard logger initialization
 
 **Current Logging Patterns:**
 ```python
@@ -31,7 +31,7 @@ print("websocket event publisher: ", channel, event)  # Line 14 in websocket_eve
 
 The codebase **already captures timing data** in domain models:
 
-**Deployment Timing (in `/Users/jochen/projects/fastdeploy/src/deploy/domain/model.py`):**
+**Deployment Timing (in `src/deploy/domain/model.py`):**
 - `Deployment.started: datetime | None` (Line 218)
 - `Deployment.finished: datetime | None` (Line 219)
 - `Step.started` and `Step.finished` timestamps (Lines 103-104)
@@ -39,7 +39,7 @@ The codebase **already captures timing data** in domain models:
 **Step State Tracking:**
 - Step states: "pending", "running", "success", "failure"
 - Step timing captured in `process_step()` method (Lines 269-332)
-- Ansible callback plugin outputs JSON with timing data (`/Users/jochen/projects/fastdeploy/ansible/callback_plugins/json_cb.py`)
+- Ansible callback plugin outputs JSON with timing data (`ansible/callback_plugins/json_cb.py`)
 
 **Ansible Integration Timing:**
 ```python

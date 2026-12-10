@@ -50,8 +50,11 @@ if (env.PROD) {
   }
 }
 
+// Production builds run below /static/ (see `vite build --base` in package.json),
+// so reloads and bookmarks of /static/deployments/5 reach the backend's fallback
+// to index.html; the development server runs at /.
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
 });
 

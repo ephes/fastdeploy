@@ -10,7 +10,7 @@ fastDeploy is a deployment automation platform that enables both technical and n
 - **Documentation**: MkDocs with Material theme
 - **Testing**: pytest (Python), Vitest (TypeScript/Vue)
 - **Build Backend**: UV build backend for modern Python packaging
-- **Process Management**: Currently migrating from Honcho to justfile
+- **Process Management**: `just dev` starts the Procfile processes through honcho
 - **Application installation**: Run `just deploy-one fastdeploy` from ops-control. See the [deployment guide](docs/deployment.md#installing-fastdeploy).
 
 ## Development Workflow
@@ -23,25 +23,25 @@ fastDeploy is a deployment automation platform that enables both technical and n
 
 ### Running Tests
 ```bash
-# Run all tests (Python + JS)
-uv run pytest  # Python tests
-cd frontend && npm test  # Frontend tests
-
-# Or use the command tool (being migrated to justfile)
-uv run python commands.py test
+just test         # Python (pytest, needs PostgreSQL) and frontend (Vitest)
+just test-python  # Python only; pass pytest arguments, e.g. just test-python tests/unit
+just test-js      # Vitest only
 ```
 
 ### Starting Development Server
 ```bash
-# Using honcho (current, being migrated)
-honcho start
+just dev          # honcho runs the Procfile: PostgreSQL, uvicorn, Vite, MkDocs
+just dev-backend  # without Vite and MkDocs
 
-# Individual services
+# Individual processes
 postgres -D databases/postgres
-uvicorn deploy.entrypoints.fastapi_app:app --reload
+PYTHONPATH=src uvicorn deploy.entrypoints.fastapi_app:app --reload
 cd frontend && npm run dev
 mkdocs serve
 ```
+
+The Vite development server serves the interface at `/`; the production build is served
+by FastDeploy below `/static/` (see `frontend/README.md`, "Addresses, reloads and bookmarks").
 
 ## Code Style and Conventions
 
@@ -73,10 +73,13 @@ Run `pre-commit install` to set up hooks locally.
 ## Common Tasks
 
 ### Adding a New Service
-Services are defined in the `services/` directory. Each service includes:
-- Ansible playbooks for deployment
-- Configuration files
-- Service-specific documentation
+A service is a directory below the services root (setting `SERVICES_ROOT`, default `services`)
+with a `config.json` (name, description, `deploy_script`, optional `steps`) and its deploy
+script, which prints one JSON status line per step. `services_development/` holds examples
+for local development (`dummy`, `dummy_failure`, ...); point `SERVICES_ROOT` at it and run
+`commands.py syncservices`. Production services are runners
+that ops-control installs and registers (`just register-one <name>`), not files in this
+repository. See [Service Registration](docs/deployment.md#service-registration).
 
 ### Database Migrations
 Currently manual - use SQLAlchemy models in `src/deploy/adapters/orm.py`
@@ -132,7 +135,7 @@ Real-time updates during deployments via WebSocket connections:
 ### Deployment Flow
 1. User initiates deployment via API or web UI
 2. fastDeploy creates deployment record
-3. Ansible playbooks execute on target host
+3. The service's deploy script runs (a runner may call Ansible or pyinfra)
 4. Real-time status updates via WebSocket
 5. Deployment marked complete/failed
 
@@ -142,7 +145,7 @@ Real-time updates during deployments via WebSocket connections:
 1. **Test Failures**: Check PostgreSQL test database is running
 2. **Import Errors**: Ensure virtual environment is activated
 3. **WebSocket Issues**: Check authentication tokens
-4. **Deployment Failures**: Review Ansible playbook output
+4. **Deployment Failures**: Review the deploy script's step output
 
 ### Debugging Tools
 - `ipdb` for Python debugging
@@ -152,17 +155,18 @@ Real-time updates during deployments via WebSocket connections:
 
 ## Migration Notes
 
-### In Progress
-1. **Justfile Migration**: Replacing `commands.py` with justfile for better task management
-2. **Frontend Test Migration**: Moving from Jest to Vitest
-3. **Process Management**: Moving from Honcho to justfile-based process management
+### Current State
+1. **Task runner**: The justfile is the entry point; `commands.py` (Typer) keeps the
+   administrative commands (`createuser`, `syncservices`, service tokens, password checks).
+2. **Process management**: honcho stays; `just dev` wraps it.
 
 ### Completed
-1. **Python 3.13 Support**: Full compatibility achieved
-2. **Ruff Migration**: Replaced black, isort, flake8 with ruff
-3. **Pydantic v2**: Updated all models and configurations
-4. **httpx 0.28+**: Updated test suite for latest httpx
-5. **pytest-asyncio 1.1+**: Updated fixtures for latest version
+1. **Python 3.13/3.14 Support**: Full compatibility achieved
+2. **Frontend tests**: Jest is removed; Vitest runs the unit tests, Playwright the browser check
+3. **Ruff Migration**: Replaced black, isort, flake8 with ruff
+4. **Pydantic v2**: Updated all models and configurations
+5. **httpx 0.28+**: Updated test suite for latest httpx
+6. **pytest-asyncio 1.1+**: Updated fixtures for latest version
 
 ## Best Practices
 

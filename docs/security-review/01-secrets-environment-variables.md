@@ -12,7 +12,7 @@
 
 The security concern is **factually correct**. The current deployment process does expose sensitive information through environment variables:
 
-1. **Environment Variable Creation** (`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:35-51`):
+1. **Environment Variable Creation** (`src/deploy/tasks.py:35-51`):
    ```python
    def get_deploy_environment(deployment: Deployment, deploy_script: str) -> dict:
        # ...
@@ -28,14 +28,14 @@ The security concern is **factually correct**. The current deployment process do
            environment["SSH_AUTH_SOCK"] = ssh_auth_sock  # SSH socket preserved
    ```
 
-2. **Sudo Command with --preserve-env** (`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:110-112`):
+2. **Sudo Command with --preserve-env** (`src/deploy/tasks.py:110-112`):
    ```python
    sudo_command = f"sudo -u {settings.sudo_user}"
    deploy_command = str(settings.services_root / self.deploy_script)
    command = f"{sudo_command} --preserve-env {deploy_command}"
    ```
 
-3. **Environment Propagation** (`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:113-121`):
+3. **Environment Propagation** (`src/deploy/tasks.py:113-121`):
    ```python
    env = os.environ.copy()  # Full environment copied
    env["PATH"] = self.path_for_deploy
@@ -70,20 +70,20 @@ Environment variables are visible to:
 
 ### Primary Issues
 
-1. **`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:42-46`**:
+1. **`src/deploy/tasks.py:42-46`**:
    - Direct assignment of sensitive data to environment variables
    - ACCESS_TOKEN (JWT) and CONTEXT (deployment data) exposed
 
-2. **`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:112`**:
+2. **`src/deploy/tasks.py:112`**:
    - Use of `--preserve-env` flag preserves ALL environment variables
    - No selective environment variable filtering
 
-3. **`/Users/jochen/projects/fastdeploy/src/deploy/tasks.py:113-121`**:
+3. **`src/deploy/tasks.py:113-121`**:
    - Full environment copy with sensitive variables passed to subprocess
    - No sanitization or filtering of sensitive environment variables
 
 ### Configuration Files
-4. **`/Users/jochen/projects/fastdeploy/ansible/fastdeploy_sudoers.template.j2:1`**:
+4. **`ansible/fastdeploy_sudoers.template.j2:1`**:
    - `NOPASSWD:SETENV` allows environment variable setting
    - This enables the --preserve-env functionality but also the security risk
 
