@@ -177,10 +177,11 @@ it('recovers the interrupted global depth after a socket replacement and a filte
   await router.push('/deployments?serviceId=8');
   connected = false;
   list.unmount();
-  finishFiltered([]);
+  finishFiltered([{ ...rows[0], id: 8, service_id: 8 }]);
   finishOld([]);
   await refresh;
   await flushPromises();
+  expect(store.deployments[8]).toBeUndefined();
   expect(store.deployments[50]?.finished).toBeNull();
   expect(store.historyBeforeId).toBeNull();
   expect(get).toHaveBeenCalledTimes(4);
