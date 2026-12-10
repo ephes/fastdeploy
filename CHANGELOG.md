@@ -48,6 +48,12 @@ Upgrading an installation from `0378583` (installed before every change below ex
   When the server ends the session (the websocket closes at token expiry and the reconnect is
   refused), the login page says "Your session has expired. Please log in again." instead of
   appearing without explanation.
+- Web interface: two minutes before the session expires, a bar below the header shows the
+  remaining time and a password field. "Stay signed in" logs in again and continues the session
+  in place: the page, its data and the live updates stay, the websocket switches to the new token
+  on its open connection (or reconnects with it if the server already closed at the old expiry).
+  A wrong password and a throttled login (429) each get their own message and change nothing;
+  without a renewal the session ends as before. No refresh token, nothing in web storage.
 - Web interface: when navigation inside the interface reaches a page without a session, and
   for the page open when the session expired, the login page keeps that page as `redirect`
   parameter; logging in returns there. Only internal paths the router knows are followed;

@@ -540,8 +540,22 @@ Everything the web UI holds for a logged-in user belongs to one login session an
   logged-out UI or of the next user. New store actions that write a response into a store have to do
   the same.
 
-A session ends on logout, which the UI performs when the server rejects the websocket authentication,
-on auth-store reset, and before a new session starts on a successful login. Reset also clears the
+Shortly before the access token expires the session can be extended without ending it
+(`renewSession`): the auth store reads `exp` from its token and sets `expiresSoon` 120 s before it
+(one timer, replaced by every new token and cleared when the session ends); the bar in `App.vue`
+(`SessionRenewal.vue`) then asks for the password. A new token from `POST /token` keeps `sessionId`,
+replaces the stores' HTTP clients and goes to the websocket client (`reauthenticate`), which sends it on
+an open connection that has already sent its credentials and uses it for every later connection. The
+server replaces its expiry timer on that re-authentication; if the old timer closed the connection
+first, the reconnect authenticates with the new token. The server answers authentication frames in
+order; a refusal of a token that the session has already replaced (a reconnect sent the old token just
+before the renewal finished) reconnects with the current token instead of ending the session. The
+renewal logs in as `sessionUsername`, the name sent with the session's successful login, never as the
+login form's field. Errors (wrong password, 429) leave the session
+unchanged; an answer that arrives after the session ended is dropped.
+
+A session ends on logout, which the UI performs when the server rejects the session's current token on
+the websocket, on auth-store reset, and before a new session starts on a successful login. Reset also clears the
 username, login error and router reference without navigating. Session and login-attempt IDs keep
 increasing, so a pending login cannot become current again after reset. A successful login always
 begins with empty stores, new clients and a new websocket client.

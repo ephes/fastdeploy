@@ -30,6 +30,15 @@ WebSocket admits it only before the `exp` instant; an authenticated socket is
 closed five seconds (`EXPIRY_GRACE_SECONDS`) after that instant unless it
 re-authenticates with a newer token.
 
+The web interface uses that re-authentication to extend a session: two minutes
+before the token's `exp` it shows the remaining time and a password field ("Stay
+signed in"). The password goes to `POST /token` like a login; the new token
+replaces the old one in memory and is sent as an authentication frame on the open
+WebSocket, so page and live updates continue. There is no refresh token and
+nothing is kept in web storage: extending a session always needs the password.
+The interface reads `exp` from the token without checking the signature and
+compares it with the browser clock; a clock that is off moves the notice.
+
 When server code calls `create_access_token()`, omitting `expires_delta` uses a
 15-minute default. An explicit `timedelta(0)` or any negative lifetime issues a
 token that is already expired. The login endpoint supplies its configured lifetime explicitly.

@@ -80,6 +80,7 @@ type WebsocketClient = {
   disposed: boolean;
   dispose(): void;
   initWebsocketConnection(websocketUrl: string, accessToken: string): void;
+  reauthenticate(accessToken: string): void;
   onAuthenticationMessage(message: AuthenticationMessage): void;
   authenticateWebsocketConnection(connection: WebSocket, accessToken: string): void;
   onMessage(event: any): void;

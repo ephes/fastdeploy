@@ -67,6 +67,15 @@ export function createWebsocketClient(): WebsocketClient {
   let generation = 0;
   let authenticatedGeneration = -1;
   let hasAuthenticated = false;
+  // The token of the session, replaced when the session is extended: every
+  // later (re)connection authenticates with it.
+  let currentAccessToken = "";
+  let currentUrl: string | null = null;
+  // The connection generation whose credentials were already sent.
+  let credentialsGeneration = -1;
+  // Tokens sent on the current connection that the server has not answered
+  // yet, oldest first: it answers every authentication frame in order.
+  let unansweredCredentials: string[] = [];
   let handshakeDeadline: ReturnType<typeof setTimeout> | undefined;
   function clearHandshakeDeadline() {
     clearTimeout(handshakeDeadline);
@@ -119,6 +128,28 @@ export function createWebsocketClient(): WebsocketClient {
       }
     },
     /**
+     * Continue with a new access token of the same session (the session
+     * was extended). An open connection that already sent its
+     * credentials gets the new token as an authentication frame, which
+     * replaces the server's expiry timer without dropping the
+     * connection; the server confirms it with an authentication
+     * message like the first one. A connection still opening sends the
+     * new token first, and every reconnect uses it, also the one after
+     * the server closed the connection at the old token's expiry.
+     */
+    reauthenticate(accessToken: string) {
+      if (this.disposed) return;
+      currentAccessToken = accessToken;
+      const connection = this.connection;
+      if (!connection || connection.readyState !== WebSocket.OPEN || credentialsGeneration !== generation) return;
+      try {
+        connection.send(JSON.stringify({ access_token: accessToken }));
+        unansweredCredentials.push(accessToken);
+      } catch {
+        // The connection is unusable: its close event reconnects with the new token.
+      }
+    },
+    /**
      * Register a store to be notified when a message is received.
      *
      * @param store
@@ -153,13 +184,15 @@ export function createWebsocketClient(): WebsocketClient {
     },
     /**
      * React to the websocket connection being closed. This
-     * usually happens when the server is restarted.
+     * usually happens when the server is restarted or the access
+     * token expired.
      *
-     * @param accessToken {string} The access token to use for authentication
+     * @param _accessToken {string} Unused: the reconnect authenticates
+     *   with the session's current token, see reauthenticate()
      * @param event {CloseEvent} The close event
      */
-    onConnectionClose(accessToken: string, websocketUrl: string, _event: CloseEvent) {
-      return closeAndReconnect(websocketUrl, accessToken);
+    onConnectionClose(_accessToken: string, websocketUrl: string, _event: CloseEvent) {
+      return closeAndReconnect(websocketUrl);
     },
     /**
      * Pass message to the different stores.
@@ -195,6 +228,7 @@ export function createWebsocketClient(): WebsocketClient {
      */
     onAuthenticationMessage(authenticationMessage: AuthenticationMessage) {
       clearHandshakeDeadline();
+      const answered = unansweredCredentials.shift();
       const websocketStore = useWebsocketStore();
       if (authenticationMessage.status === "success") {
         websocketStore.handling = "on authentication message";
@@ -229,6 +263,15 @@ export function createWebsocketClient(): WebsocketClient {
             ]);
           }
         }
+      } else if (answered !== undefined && answered !== currentAccessToken && currentUrl !== null) {
+        // The refused token was already replaced (the session was extended
+        // while this connection authenticated with the old one). The server
+        // closes the connection; continue on a new one with the current token.
+        // The new token has not been tried on a connection yet: it gets
+        // the full reconnect budget, not what the old one left.
+        websocketStore.handling = "on authentication message";
+        this.retryCount = 0;
+        void closeAndReconnect(currentUrl);
       } else {
         websocketStore.handling = "on authentication message";
         websocketStore.authentication = "authentication failure";
@@ -300,6 +343,9 @@ export function createWebsocketClient(): WebsocketClient {
         return;
       }
       clearHandshakeDeadline();
+      currentAccessToken = accessToken;
+      currentUrl = websocketUrl;
+      unansweredCredentials = [];
       // create the websocket connection
       const websocketStore = useWebsocketStore();
       websocketStore.protocolError = "";
@@ -326,20 +372,20 @@ export function createWebsocketClient(): WebsocketClient {
       // register event listeners for the websocket connection
       const isCurrent = () => !this.disposed && generation === currentGeneration;
       this.connection.onclose = (event) => {
-        if (isCurrent()) return this.onConnectionClose(accessToken, websocketUrl, event);
+        if (isCurrent()) return this.onConnectionClose(currentAccessToken, websocketUrl, event);
       };
       this.connection.onopen = (event) => {
         if (!isCurrent()) return;
         clearHandshakeDeadline();
         try {
-          this.onConnectionOpen(accessToken, event);
+          this.onConnectionOpen(currentAccessToken, event);
         } catch {
-          void closeAndReconnect(websocketUrl, accessToken, "Unable to send websocket credentials.");
+          void closeAndReconnect(websocketUrl, "Unable to send websocket credentials.");
           return;
         }
         handshakeDeadline = setTimeout(() => {
           if (isCurrent()) {
-            void closeAndReconnect(websocketUrl, accessToken, "Websocket authentication timed out.");
+            void closeAndReconnect(websocketUrl, "Websocket authentication timed out.");
           }
         }, AUTHENTICATION_DEADLINE_MS);
       };
@@ -348,7 +394,7 @@ export function createWebsocketClient(): WebsocketClient {
       };
       handshakeDeadline = setTimeout(() => {
         if (isCurrent()) {
-          void closeAndReconnect(websocketUrl, accessToken, "Websocket connection timed out.");
+          void closeAndReconnect(websocketUrl, "Websocket connection timed out.");
         }
       }, CONNECTION_OPEN_DEADLINE_MS);
     },
@@ -361,13 +407,15 @@ export function createWebsocketClient(): WebsocketClient {
     authenticateWebsocketConnection(connection: any, accessToken: string) {
       const credentials = JSON.stringify({ access_token: accessToken });
       connection.send(credentials);
+      credentialsGeneration = generation;
+      unansweredCredentials = [accessToken];
       const websocketStore = useWebsocketStore();
       websocketStore.handling = "send credentials";
       websocketStore.authentication = "authenticating...";
     },
   };
 
-  async function closeAndReconnect(websocketUrl: string, accessToken: string, error?: string) {
+  async function closeAndReconnect(websocketUrl: string, error?: string) {
     const connection = client.connection;
     if (!connection || client.disposed) return;
 
@@ -394,7 +442,7 @@ export function createWebsocketClient(): WebsocketClient {
     client.retryCount++;
     await new Promise((resolve) => setTimeout(resolve, 1000));
     if (client.disposed || generation !== closingGeneration) return;
-    client.initWebsocketConnection(websocketUrl, accessToken);
+    client.initWebsocketConnection(websocketUrl, currentAccessToken);
   }
 
   return client;

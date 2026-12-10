@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useAuth } from './stores/auth';
 
 import WebsocketStatus from './components/WebsocketStatus.vue';
+import SessionRenewal from './components/SessionRenewal.vue';
 
 const router = useRouter();
 const authStore = useAuth();
@@ -27,6 +28,8 @@ const area = computed(() => route.path.startsWith('/deployments') ? 'deployments
       <button v-if="authStore.isAuthenticated" type="button" class="logout" @click="authStore.logout()">Log out</button>
     </header>
     <WebsocketStatus />
+    <!-- before the session expires: extend it without leaving the page -->
+    <SessionRenewal v-if="authStore.isAuthenticated && authStore.expiresSoon" />
     <main>
       <router-view></router-view>
     </main>

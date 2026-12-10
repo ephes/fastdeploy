@@ -425,6 +425,46 @@ async def test_websocket_reauthenticate_replaces_expiry_timer(uow, valid_access_
     assert_forgotten(cm, client_id)
 
 
+@pytest.mark.parametrize("renewed", [True, False])
+async def test_websocket_renewal_inside_the_expiry_grace_keeps_the_connection(in_memory_uow, monkeypatch, renewed):
+    """
+    The web interface extends a session by sending a new token on the open
+    connection. One that arrives after the old token's exp, but before the
+    server closes at exp + grace, must still keep the connection.
+    """
+    monkeypatch.setattr(websocket_module, "EXPIRY_GRACE_SECONDS", 0.2)
+    lifetimes = {"old": 0.05, "new": 60.0}
+
+    async def verify(token, uow):
+        return model.User(name="user"), datetime.now(timezone.utc).timestamp() + lifetimes[token]
+
+    monkeypatch.setattr(websocket_module, "user_from_token_with_expiry", verify)
+    cm = ConnectionManager()
+    client_id = uuid4()
+    websocket = RecordingWebsocket()
+    await cm.connect(client_id, websocket)
+    try:
+        assert await cm.authenticate(client_id, "old", in_memory_uow, websocket=websocket)
+        await asyncio.sleep(0.1)  # the old token has expired, the grace has not
+        assert not websocket.closed
+        if renewed:
+            assert await cm.authenticate(client_id, "new", in_memory_uow, websocket=websocket)
+
+        await asyncio.sleep(0.3)  # beyond the old token's exp + grace
+
+        if renewed:
+            assert not websocket.closed
+            assert cm.is_authenticated(client_id, websocket)
+            assert [message["status"] for message in websocket.sent] == ["success", "success"]
+        else:
+            assert websocket.closed
+            assert "expired" in websocket.sent[-1]["detail"]
+            assert_forgotten(cm, client_id)
+    finally:
+        cm.disconnect(client_id, websocket)
+        await cm.shutdown()
+
+
 async def test_websocket_stale_expiry_timer_does_not_close_new_connection():
     cm = ConnectionManager()
     client_id = uuid4()

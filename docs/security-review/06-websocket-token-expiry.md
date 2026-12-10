@@ -15,9 +15,23 @@ authentication fixes: there is at most one expiry timer per connection, a succes
 re-authentication on the same connection (same user) cancels and replaces it, and disconnecting
 cancels it, so a stale timer can no longer close a re-authenticated session or a newer connection
 reusing the client id. Failed authentication now closes the connection (code `1008`) and releases
-it. **Still open:** pre-expiry warning message, grace period, client-side token refresh and
-exponential-backoff reconnect (Priorities 1.1, 2 and 3 below). The code excerpts below show the
+it. **Still open:** a server-side pre-expiry message (Recommendation 1; the web interface announces
+the expiry itself, see the update below), a grace period beyond the 5 seconds (Recommendation 2) and
+exponential-backoff reconnect (Recommendation 3). Recommendation 4 is met by a password re-login
+instead of a token refresh, Recommendation 5 by the expiry bar. The code excerpts below show the
 implementation at the time of the review.
+
+**Update (2026-12-10): pre-expiry warning and re-authentication in the web interface.** The client
+announces the expiry itself instead of waiting for a server message: two minutes before the token's
+`exp` a bar shows the remaining time and a password field. Extending logs in again (`POST /token`),
+keeps the page, stores and live view, and sends the new token on the open WebSocket, which replaces
+the server's expiry timer. A renewal that reaches the server inside the 5-second grace keeps the
+connection; one that comes later reconnects with the new token. Wrong passwords and throttled logins
+(429) get their own messages and leave the session unchanged; without a renewal the session ends as
+before ("Your session has expired."). Deliberately not added: refresh tokens, silent renewal without
+the password and web storage — a session still cannot outlive the password prompt. Covered by
+`frontend/tests/session-renewal.spec.ts` and
+`tests/unit/websocket_test.py::test_websocket_renewal_inside_the_expiry_grace_keeps_the_connection`.
 
 ## Issue Description
 

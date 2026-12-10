@@ -37,6 +37,14 @@ Initial client setup and service inventory requests belong to the admitted login
 session. If logout or another login replaces it during setup, the retired task
 stops before taking the next step.
 
+Two minutes before the access token expires (its `exp` claim, against the browser
+clock) a bar below the header shows the remaining time and a password field. "Stay
+signed in" logs in again at `POST /token` and continues the session with the new
+token: the page, the stores and the websocket connection stay, the websocket gets
+the new token as an authentication frame on its open connection and every later
+reconnect uses it. A wrong password or a throttled login (429) shows its own message
+and leaves the session as it is. No refresh token and no web storage are involved.
+
 The header's "Log out" button ends the session (token, password, stores) and
 closes the websocket. When the server refuses the session's token on the websocket
 (it closes the socket at token expiry; the reconnect is refused), the client logs
