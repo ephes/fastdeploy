@@ -575,6 +575,42 @@ describe('following the running step', () => {
     return { page, wrapper, scroll, scrolled };
   }
 
+  it('links failures in timeline order and keeps focus there as live steps arrive', async () => {
+    const { page, wrapper, scroll, scrolled } = await open('/deployments/1');
+    const steps = useSteps();
+    steps.addStep({ id: 2, deploymentId: 1, name: 'Build', state: 'failure', message: '',
+      started: null, finished: new Date(2000) });
+    steps.addStep({ id: 9, deploymentId: 1, name: 'Fetch', state: 'failure', message: 'Fetch failed',
+      started: null, finished: new Date(1000) });
+    running(1, 10, 11, 12, 13, 14);
+    await flushPromises();
+
+    const links = wrapper.findAll('nav a');
+    expect(links.map(link => link.text())).toEqual(['Fetch', 'Build']);
+    for (const [index, id] of [9, 2].entries()) {
+      const target = wrapper.get(`[data-step-id="${id}"]`);
+      expect(links[index].attributes('href')).toBe('#' + target.attributes('id'));
+      await links[index].trigger('click'); // Native links also dispatch click on Enter.
+      expect(document.activeElement).toBe(target.element);
+      expect(target.attributes('tabindex')).toBe('-1');
+      expect(target.find('pre').exists()).toBe(index === 0);
+      if (index === 0) expect(target.get('pre').text()).toBe('Fetch failed');
+      expect(scrolled().at(-1)?.[0]).toBe(String(id));
+    }
+    scroll.mockClear();
+    running(1, 15); await flushPromises();
+    expect(scroll).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(wrapper.get('[data-step-id="2"]').element);
+
+    useDeployments().deployments[2].finished = new Date();
+    useDeployments().deployments[2].result = 'failed';
+    await page.router.push('/deployments/2'); await flushPromises();
+    expect(wrapper.get('.badge').text()).toBe('Failed');
+    expect(wrapper.find('nav').exists()).toBe(false);
+    expect(wrapper.find('#step-2').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('pauses scrolling on progress and resumes at the current step without moving focus', async () => {
     const { wrapper, scroll, scrolled } = await open('/deployments/1');
     // Five steps rendered together still cause one jump.

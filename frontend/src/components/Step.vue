@@ -20,7 +20,8 @@ const stateLabels = { pending: "Waiting", running: "Running", success: "Done", f
 
 <template>
   <!-- The deployment page scrolls steps into view (see DeploymentDetail.vue). -->
-  <div class="step" :class="step.state" :data-step-id="step.id">
+  <div class="step" :class="step.state" :data-step-id="step.id"
+       role="group" :aria-label="step.name" tabindex="-1">
     <span class="node" aria-hidden="true"></span>
     <div class="line">
       <span class="name">{{ step.name }}</span>
