@@ -21,12 +21,11 @@ repos:
       # Run the formatter
       - id: ruff-format
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.18.2
+  - repo: local
     hooks:
       - id: mypy
-        additional_dependencies:
-          - types-PyYAML
-          - sqlalchemy[mypy]
-        args: ["--config-file=pyproject.toml", "src/deploy"]
+        name: mypy
+        entry: just typecheck
+        language: system
+        types_or: [python, pyi]
         pass_filenames: false

@@ -72,7 +72,6 @@ omit = ["src/deploy/tests/*"]
 command_line = "-m pytest"
 
 [tool.mypy]
-plugins = "sqlalchemy.ext.mypy.plugin"
 mypy_path = "src"
 
 [tool.uv]
@@ -101,6 +100,5 @@ dev = [
     "pytest>=9.0.3",
     "pytest-asyncio>=0.24",
     "pytest-env",
-    "sqlalchemy[mypy]>=2.0.36",
     "types-pyyaml>=6.0.12.20240917",
 ]

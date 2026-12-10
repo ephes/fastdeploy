@@ -5,8 +5,8 @@
 The lock raises two development-group packages for advisories published on
 4 December 2026: filelock 4.2.10 to 4.4.1 (GHSA-22wc-j8c9-7gxg and related) and
 nbconvert 7.17.1 to 7.17.2 (GHSA-pjvx-prjx-h659, high). Both arrive through the
-notebook, pre-commit and docs chains, which production still installs with the
-default groups. `[tool.uv] constraint-dependencies` keeps `filelock>=4.3.0` and
+notebook, pre-commit and docs chains. Since ops-deploy commit `726e17b6`,
+production runs `uv sync --frozen --no-dev` and omits the development group. `[tool.uv] constraint-dependencies` keeps `filelock>=4.3.0` and
 `nbconvert>=7.17.2` as floors for later re-locks. Only these two packages were
 upgraded (`uv lock --upgrade-package filelock --upgrade-package nbconvert`).
 
@@ -21,8 +21,7 @@ hash form is checked before it reaches bcrypt.
 The frozen lock upgrades soupsieve 2.9 to 4.1 to address CVE-2026-126190
 and the related selector denial-of-service advisories. Beautiful Soup moves from
 4.14.2 to 4.15.0; its `soupsieve>=1.6.1` requirement permits 4.1. The dependency
-comes through nbconvert in the default development group, which production also
-installs with `uv sync --frozen`.
+comes through nbconvert in the default development group.
 
 Soup Sieve 4.1 requires Python >=3.11.5 because its regular expressions depend
 on fixed possessive quantifiers. The project now declares Python `>=3.11.5` in `requires-python`; Python
@@ -57,8 +56,8 @@ ansible-core 2.17.14, which is only locked for 3.10:
 
 dnspython is runtime exposure through FastAPI's email validation. filelock,
 setuptools, Tornado and virtualenv come in through development, docs, notebook
-and pre-commit chains; production installs them too, because the deploy runs
-`uv sync --frozen` with the default groups.
+and pre-commit chains. At the time of this refresh, production also installed
+the development group.
 
 The fixed dnspython (2.9.0+), filelock (4.2.1+) and Tornado (6.6+) releases
 require Python 3.11+, and there is no patched 3.10 release of any of them.

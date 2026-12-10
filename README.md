@@ -317,7 +317,7 @@ No advisories are ignored. See [dependency security](docs/dependency-security.md
 
 ```shell
 # Type checking
-just typecheck            # or: uv run mypy deploy
+just typecheck            # or: PYTHONPATH=src uv run mypy src/deploy
 
 # Linting and formatting (using the pinned ruff version via uvx)
 just lint                 # Check code style
@@ -373,7 +373,7 @@ fastdeploy/
 │   ├── integration/   # Integration tests
 │   └── e2e/           # End-to-end API tests
 ├── services/          # Local service inventory
-├── services_development/ # Example jobs, including Ansible playbooks
+├── services_development/ # Local examples for step reporting, failures and large output
 ├── docs/              # MkDocs documentation
 └── ansible/           # JSON progress callback for Ansible service jobs
 ```

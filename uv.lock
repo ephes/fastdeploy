@@ -853,7 +853,6 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-env" },
-    { name = "sqlalchemy", extra = ["mypy"] },
     { name = "types-pyyaml" },
 ]
 
@@ -888,7 +887,6 @@ dev = [
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "pytest-env" },
-    { name = "sqlalchemy", extras = ["mypy"], specifier = ">=2.0.36" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20240917" },
 ]
 
@@ -2862,9 +2860,6 @@ wheels = [
 [package.optional-dependencies]
 asyncio = [
     { name = "greenlet" },
-]
-mypy = [
-    { name = "mypy" },
 ]
 
 [[package]]

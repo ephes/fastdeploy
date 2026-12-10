@@ -1,5 +1,7 @@
 # Security Issue: Process Isolation and systemd Sandboxing
 
+> Historical review. The `single_cast_hosting` development example has since been removed.
+
 ## Issue Description
 
 **Security Concern**: The current deployment process relies solely on "different user + sudo" for isolation, which provides limited protection against privilege escalation and system compromise. The recommendation is to strengthen isolation using systemd sandboxing features to constrain filesystem access, network capabilities, and system resources.

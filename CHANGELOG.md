@@ -78,6 +78,11 @@ Upgrading an installation from `0378583` (installed before every change below ex
   says so instead of "not found".
 
 ### Changed
+
+- The mypy pre-commit hook runs `just typecheck` with the locked project dependencies.
+  The imperatively mapped ORM no longer requires the SQLAlchemy mypy plugin.
+- Removed the obsolete `single_cast_hosting`, `remove_single_cast_hosting` and
+  `dummy_context` jobs from `services_development/`.
 - Web interface: debug `console.log` output (router guard, deployment getter, websocket
   status and connection, step scrolling) is removed; warnings stay.
 - Password hashing calls `bcrypt` directly instead of the unmaintained passlib. Existing

@@ -55,7 +55,7 @@ by FastDeploy below `/static/` (see `frontend/README.md`, "Addresses, reloads an
 ### Pre-commit Hooks
 The project uses pre-commit hooks configured in `.pre-commit-config.yaml`:
 - ruff (linting and formatting)
-- mypy (type checking)
+- mypy runs `just typecheck` in the project environment (`PYTHONPATH=src uv run mypy src/deploy`).
 - Standard hooks (trailing whitespace, YAML/JSON/TOML validation)
 
 Run `pre-commit install` to set up hooks locally.

@@ -1,5 +1,7 @@
 # Security Review: Remote Deployment Key Strategy
 
+> Historical review. The `single_cast_hosting` development example has since been removed.
+
 ## Issue Summary
 
 **Priority**: High
