@@ -241,6 +241,11 @@ ports they use. They read the same database configuration as the Honcho backend
 and reuse an existing local PostgreSQL server at that endpoint. When the local
 port is free, Honcho starts the checkout's database on that port. Remote,
 multi-host, and explicit socket-directory endpoints are externally managed.
+For a local endpoint, install the PostgreSQL client tools and ensure
+`pg_isready` is executable on `PATH`. If PostgreSQL does not respond,
+the recipes use `lsof` when available to check for another listener.
+A failed probe stops startup. Without `lsof`, the recipes skip the
+listener check and let Honcho start PostgreSQL.
 
 ### Running tests
 
