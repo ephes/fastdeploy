@@ -24,7 +24,7 @@ const serviceId = computed(() => {
 });
 watch(serviceId, (id) => {
   if (id === null) deploymentStore.invalidateHistoryFilter();
-  else void deploymentStore.fetchDeployments(id);
+  else void deploymentStore.openHistory(id);
 }, { immediate: true });
 onUnmounted(() => { void deploymentStore.leaveHistory(); });
 const stepStore = useSteps();

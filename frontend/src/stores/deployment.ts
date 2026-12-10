@@ -49,8 +49,7 @@ export const useDeployments = defineStore("deployments", {
       recordRequests: markRaw(new Map<number, symbol>()),
       pendingStartDeletions: markRaw(new Set<Set<number>>()),
       historyIds: [] as number[],
-      activeHistoryRefresh: null as (() => boolean) | null,
-      deferredHistoryRefresh: null as (() => boolean) | null,
+      historyRecovery: null as { ownsRefresh: () => boolean; pages: number; needsGlobal: boolean } | null,
       historyRestorePages: null as number | null,
       historyBeforeId: null as number | null,
       /** Undefined selects all services. Null suspends history for an invalid route filter. */
@@ -310,46 +309,56 @@ export const useDeployments = defineStore("deployments", {
       }
     },
     invalidateHistoryFilter() {
-      if (this.activeHistoryRefresh) this.deferredHistoryRefresh = this.activeHistoryRefresh;
+      if (this.historyRecovery) this.historyRecovery.needsGlobal = true;
+      this.historyRestorePages = Math.max(this.historyRestorePages ?? 1, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE));
       this.historyGeneration++;
       this.historyServiceId = null;
       this.historyIds = [];
       this.historyBeforeId = null;
-      this.historyRestorePages = null;
       this.historyHasMore = false;
       this.historyLoading = false;
       this.historyError = "";
       this.historyRetryAppend = false;
     },
-    leaveHistory() {
-      if (this.historyServiceId === null) this.historyServiceId = undefined;
-      const ownsRefresh = this.deferredHistoryRefresh;
-      this.deferredHistoryRefresh = null;
-      if (ownsRefresh?.()) {
+    openHistory(serviceId?: number) {
+      const recovery = this.historyRecovery;
+      if (serviceId === undefined && recovery?.needsGlobal && recovery.ownsRefresh()) {
         this.historyServiceId = undefined;
-        return this.restoreHistory(ownsRefresh);
+        return this.restoreHistory(recovery.ownsRefresh);
       }
+      return this.fetchDeployments(serviceId);
     },
-    /** Restore the visible depth, retaining the target if a socket drops mid-refresh. */
+    leaveHistory() {
+      const recovery = this.historyRecovery;
+      if (this.historyServiceId === null || recovery?.needsGlobal) this.historyServiceId = undefined;
+      if (recovery?.needsGlobal && recovery.ownsRefresh()) return this.restoreHistory(recovery.ownsRefresh);
+    },
+    /** Keep interrupted global recovery independent of the visible filter and cursor. */
     async restoreHistory(ownsRefresh: () => boolean) {
-      if (this.historyServiceId === null || this.deferredHistoryRefresh) this.deferredHistoryRefresh = ownsRefresh;
-      if (this.historyServiceId === null) return;
-      this.activeHistoryRefresh = ownsRefresh;
-      const pages = Math.min(
-        MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE,
-        Math.max(1, this.historyRestorePages ?? 0, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE)),
-      );
       const serviceId = this.historyServiceId;
+      const pages = Math.min(MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE,
+        Math.max(1, this.historyRestorePages ?? 0, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE)));
+      const previous = this.historyRecovery;
+      const recovery = {
+        ownsRefresh,
+        needsGlobal: serviceId === null || !!previous?.needsGlobal,
+        pages: Math.max(pages, previous?.needsGlobal ? previous.pages : 0),
+      };
+      this.historyRecovery = recovery;
+      if (serviceId === null) return;
+      const targetPages = serviceId === undefined ? recovery.pages : pages;
       const firstPage = this.fetchDeployments(serviceId, false, ownsRefresh);
       const generation = this.historyGeneration;
-      this.historyRestorePages = pages;
+      this.historyRestorePages = targetPages;
       const isCurrent = () => ownsRefresh() && generation === this.historyGeneration;
       await firstPage;
-      for (let page = 1; page < pages && isCurrent() && this.historyHasMore && !this.historyError; page++) {
+      for (let page = 1; page < targetPages && isCurrent() && this.historyHasMore && !this.historyError; page++) {
         await this.fetchDeployments(serviceId, true, ownsRefresh);
       }
-      if (isCurrent() && !this.historyError) this.historyRestorePages = null;
-      if (this.activeHistoryRefresh === ownsRefresh) this.activeHistoryRefresh = null;
+      if (isCurrent() && !this.historyError) {
+        this.historyRestorePages = null;
+        if (!recovery.needsGlobal || serviceId === undefined) this.historyRecovery = null;
+      }
     },
     retryHistory() {
       if (this.historyServiceId === null || this.historyLoading || !this.historyError) return;
@@ -431,7 +440,6 @@ export const useDeployments = defineStore("deployments", {
           this.adoptResult(page);
           if (this.deployments[deployment.id]) historyIds.add(deployment.id);
         }
-        if (!loadMore && requestedServiceId === undefined) this.deferredHistoryRefresh = null;
         this.historyIds = [...historyIds];
         this.pruneHistory();
         // Advance using the server page even when an event deleted its last row.

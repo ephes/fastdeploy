@@ -149,3 +149,36 @@ it.each(['already running', 'while invalid', 'via another service'])(
     expect(store.deployments[5].finished).toBeInstanceOf(Date);
   },
 );
+
+it('recovers the interrupted global depth after a socket replacement and a filtered detour', async () => {
+  const pinia = createPinia();
+  const store = useDeployments(pinia);
+  const rows = Array.from({ length: 51 }, (_, index) => ({
+    id: 100 - index, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'fixture',
+  }));
+  const first = rows.slice(0, 50);
+  let finishOld!: (rows: unknown[]) => void;
+  const get = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(rows.slice(50))
+    .mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
+    .mockResolvedValueOnce([]).mockResolvedValueOnce(first)
+    .mockResolvedValueOnce([{ ...rows[50], finished: '2026-11-01T00:01:00Z' }]);
+  store.client = { get } as any;
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push('/deployments');
+  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  await list.get('button').trigger('click');
+  await flushPromises();
+  let connected = true;
+  const refresh = store.restoreHistory(() => connected);
+  await router.push('/deployments?serviceId=abc');
+  await router.push('/deployments?serviceId=8');
+  connected = false;
+  list.unmount();
+  finishOld([]);
+  await refresh;
+  expect(get).toHaveBeenCalledTimes(4);
+  await store.restoreHistory(() => true);
+  expect(get.mock.calls.slice(4)).toEqual([['deployments/?limit=50'], ['deployments/?limit=50&before_id=51']]);
+  expect(store.deployments[50].finished).toBeInstanceOf(Date);
+});
