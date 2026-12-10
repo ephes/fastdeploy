@@ -1,3 +1,5 @@
+import type { Step } from "./typings";
+
 /**
  * Display helpers for times and durations. They accept anything a
  * store row may carry and return an empty string for unusable values.
@@ -46,4 +48,8 @@ export function formatDateTime(value: unknown): string {
     year: "numeric", month: "short", day: "numeric",
     hour: "2-digit", minute: "2-digit", second: "2-digit",
   });
+}
+
+export function stepLabel(step: Step): string {
+  return step.name.trim() || `Step ${step.id}`;
 }

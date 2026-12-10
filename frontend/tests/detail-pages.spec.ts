@@ -580,18 +580,20 @@ describe('following the running step', () => {
     const steps = useSteps();
     steps.addStep({ id: 2, deploymentId: 1, name: 'Build', state: 'failure', message: '',
       started: null, finished: new Date(2000) });
-    steps.addStep({ id: 9, deploymentId: 1, name: 'Fetch', state: 'failure', message: 'Fetch failed',
+    steps.addStep({ id: 9, deploymentId: 1, name: '  ', state: 'failure', message: 'Fetch failed',
       started: null, finished: new Date(1000) });
     running(1, 10, 11, 12, 13, 14);
     await flushPromises();
 
     const links = wrapper.findAll('nav a');
-    expect(links.map(link => link.text())).toEqual(['Fetch', 'Build']);
+    expect(links.map(link => link.text())).toEqual(['Step 9', 'Build']);
     for (const [index, id] of [9, 2].entries()) {
       const target = wrapper.get(`[data-step-id="${id}"]`);
       expect(links[index].attributes('href')).toBe('#' + target.attributes('id'));
       await links[index].trigger('click'); // Native links also dispatch click on Enter.
       expect(document.activeElement).toBe(target.element);
+      expect(target.attributes('aria-label')).toBe(links[index].text());
+      expect(target.get('.name').text()).toBe(links[index].text());
       expect(target.attributes('tabindex')).toBe('-1');
       expect(target.find('pre').exists()).toBe(index === 0);
       if (index === 0) expect(target.get('pre').text()).toBe('Fetch failed');

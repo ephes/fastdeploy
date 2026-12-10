@@ -2,7 +2,7 @@
 
 import { Step } from "../typings";
 import { computed } from "vue";
-import { formatDuration } from "../format";
+import { formatDuration, stepLabel } from "../format";
 
 const props = defineProps<{ step: Step }>();
 
@@ -14,6 +14,7 @@ const duration = computed(() => {
     return formatDuration(props.step.started, props.step.finished);
   }
 });
+const label = computed(() => stepLabel(props.step));
 const stateLabels = { pending: "Waiting", running: "Running", success: "Done", failure: "Failed" };
 
 </script>
@@ -21,15 +22,15 @@ const stateLabels = { pending: "Waiting", running: "Running", success: "Done", f
 <template>
   <!-- The deployment page scrolls steps into view (see DeploymentDetail.vue). -->
   <div class="step" :class="step.state" :data-step-id="step.id"
-       role="group" :aria-label="step.name" tabindex="-1">
+       role="group" :aria-label="label" tabindex="-1">
     <span class="node" aria-hidden="true"></span>
     <div class="line">
-      <span class="name">{{ step.name }}</span>
+      <span class="name">{{ label }}</span>
       <span class="sr-only">{{ stateLabels[step.state] }}</span>
       <span v-if="duration" class="duration num"><span class="sr-only">duration: </span>{{ duration }}</span>
       <span v-else-if="step.state === 'running'" class="duration now">running</span>
     </div>
-    <pre v-if="step.message" class="message" tabindex="0" role="region" :aria-label="`Output of ${step.name}`">{{ step.message }}</pre>
+    <pre v-if="step.message" class="message" tabindex="0" role="region" :aria-label="`Output of ${label}`">{{ step.message }}</pre>
   </div>
 </template>
 <style scoped>

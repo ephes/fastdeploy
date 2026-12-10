@@ -5,7 +5,7 @@ import { useDeployments } from '../stores/deployment';
 import { useSteps } from '../stores/step';
 import { useServices } from '../stores/service';
 import { rememberSession } from '../stores/session';
-import { formatDateTime, formatDuration } from '../format';
+import { formatDateTime, formatDuration, stepLabel } from '../format';
 import { deploymentResult, resultBadge } from '../deploymentResult';
 import { useNow } from '../useNow';
 import Step from './Step.vue';
@@ -179,7 +179,7 @@ onBeforeUnmount(() => {
         <h2 id="failed-steps-title">Failed steps</h2>
         <ul>
           <li v-for="step of failedSteps" :key="step.id">
-            <a :href="`#step-${step.id}`" @click.prevent="focusFailedStep(step.id)">{{ step.name }}</a>
+            <a :href="`#step-${step.id}`" @click.prevent="focusFailedStep(step.id)">{{ stepLabel(step) }}</a>
           </li>
         </ul>
       </nav>
