@@ -49,7 +49,10 @@ export const useDeployments = defineStore("deployments", {
       recordRequests: markRaw(new Map<number, symbol>()),
       pendingStartDeletions: markRaw(new Set<Set<number>>()),
       historyIds: [] as number[],
-      historyRecovery: null as { ownsRefresh: () => boolean; pages: number; needsGlobal: boolean } | null,
+      /** A reconnect refresh whose global history recovery has not completed yet. */
+      historyRecovery: null as { ownsRefresh: () => boolean } | null,
+      /** Depth of the global window when another filter replaced it, restored by a pending recovery. */
+      globalHistoryPages: 0,
       historyRestorePages: null as number | null,
       historyBeforeId: null as number | null,
       /** Undefined selects all services. Null suspends history for an invalid route filter. */
@@ -308,9 +311,13 @@ export const useDeployments = defineStore("deployments", {
         this.pendingFetches = this.pendingFetches.filter((pending) => pending !== changed);
       }
     },
-    resetHistoryWindow(serviceId: null | undefined) {
-      if (this.historyRecovery) this.historyRecovery.needsGlobal = true;
-      this.historyRestorePages = Math.max(this.historyRestorePages ?? 1, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE));
+    /** Show another filter's window: drop its rows, cursor and requests at once. */
+    selectHistory(serviceId: number | undefined | null) {
+      if (serviceId === this.historyServiceId) return;
+      if (this.historyServiceId === undefined) {
+        this.globalHistoryPages = Math.max(this.globalHistoryPages, this.historyRestorePages ?? 0,
+          Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE));
+      }
       this.historyGeneration++;
       this.historyServiceId = serviceId;
       this.historyIds = [];
@@ -319,55 +326,48 @@ export const useDeployments = defineStore("deployments", {
       this.historyLoading = false;
       this.historyError = "";
       this.historyRetryAppend = false;
+      this.historyRestorePages = null;
     },
-    openHistory(serviceId?: number) {
-      if (serviceId !== this.historyServiceId) {
-        // Rows and the cursor of another filter must not stay visible while the new page loads or fails.
-        this.historyIds = [];
-        this.historyBeforeId = null;
-        this.historyHasMore = false;
-        this.historyError = "";
-        this.historyRetryAppend = false;
-      }
+    openHistory(serviceId: number | undefined | null) {
+      this.selectHistory(serviceId);
+      if (serviceId === null) return;
       const recovery = this.historyRecovery;
-      if (serviceId === undefined && recovery?.needsGlobal && recovery.ownsRefresh()) {
-        this.historyServiceId = undefined;
-        return this.restoreHistory(recovery.ownsRefresh);
-      }
+      if (serviceId === undefined && recovery?.ownsRefresh()) return this.restoreHistory(recovery.ownsRefresh);
+      if (serviceId === undefined) this.globalHistoryPages = 0;
       return this.fetchDeployments(serviceId);
     },
+    /** The shared cache is the global window: return to it and finish a deferred global recovery. */
     leaveHistory() {
+      if (this.historyServiceId === undefined) return;
+      this.selectHistory(undefined);
       const recovery = this.historyRecovery;
-      if (this.historyServiceId === undefined || (this.historyServiceId !== null && !recovery?.needsGlobal)) return;
-      this.resetHistoryWindow(undefined);
-      if (recovery?.needsGlobal && recovery.ownsRefresh()) return this.restoreHistory(recovery.ownsRefresh);
+      if (recovery?.ownsRefresh()) return this.restoreHistory(recovery.ownsRefresh);
     },
-    /** Keep interrupted global recovery independent of the visible filter and cursor. */
+    /**
+     * Restore the visible window after a reconnect. A filtered or invalid view restores only its own
+     * rows; global recovery stays pending (historyRecovery) until a global restore completes.
+     */
     async restoreHistory(ownsRefresh: () => boolean) {
-      const serviceId = this.historyServiceId;
-      const pages = Math.min(MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE,
-        Math.max(1, this.historyRestorePages ?? 0, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE)));
-      const previous = this.historyRecovery;
-      const recovery = {
-        ownsRefresh,
-        // A filtered or invalid view restores only its own rows; the shared global cache follows later.
-        needsGlobal: serviceId !== undefined || !!previous?.needsGlobal,
-        pages: Math.max(pages, previous?.needsGlobal ? previous.pages : 0),
-      };
+      const recovery = markRaw({ ownsRefresh });
       this.historyRecovery = recovery;
+      const serviceId = this.historyServiceId;
       if (serviceId === null) return;
-      const targetPages = serviceId === undefined ? recovery.pages : pages;
+      const pages = Math.min(MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE, Math.max(1, this.historyRestorePages ?? 0,
+        Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE), serviceId === undefined ? this.globalHistoryPages : 0));
       const firstPage = this.fetchDeployments(serviceId, false, ownsRefresh);
       const generation = this.historyGeneration;
-      this.historyRestorePages = targetPages;
+      this.historyRestorePages = pages;
       const isCurrent = () => ownsRefresh() && generation === this.historyGeneration;
       await firstPage;
-      for (let page = 1; page < targetPages && isCurrent() && this.historyHasMore && !this.historyError; page++) {
+      for (let page = 1; page < pages && isCurrent() && this.historyHasMore && !this.historyError; page++) {
         await this.fetchDeployments(serviceId, true, ownsRefresh);
       }
       if (isCurrent() && !this.historyError) {
         this.historyRestorePages = null;
-        if (!recovery.needsGlobal || serviceId === undefined) this.historyRecovery = null;
+        if (serviceId === undefined && this.historyRecovery === recovery) {
+          this.historyRecovery = null;
+          this.globalHistoryPages = 0;
+        }
       }
     },
     retryHistory() {

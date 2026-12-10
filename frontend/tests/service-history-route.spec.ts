@@ -240,3 +240,68 @@ it('hides the rows and cursor of a service filter while all services load or fai
   expect(list.get('button').text()).toBe('Retry history');
   list.unmount();
 });
+
+describe('deferred global recovery', () => {
+  const row = (id: number, serviceId = 7, finished: string | null = null) => ({
+    id, service_id: serviceId, started: '2026-11-01T00:00:00Z', finished, user: 'fixture', origin: 'fixture',
+  });
+  const twoPages = Array.from({ length: 51 }, (_, index) => row(100 - index));
+  const finishedTail = [{ ...twoPages[50], finished: '2026-11-01T00:01:00Z' }];
+
+  async function openGlobalTwoPages(get: ReturnType<typeof vi.fn>) {
+    const pinia = createPinia();
+    const store = useDeployments(pinia);
+    store.client = { get } as any;
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    await router.push('/deployments');
+    const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+    await list.get('button').trigger('click');
+    await flushPromises();
+    return { store, router, list };
+  }
+
+  it('restores the earlier global depth after a reconnect under a filter', async () => {
+    const get = vi.fn().mockResolvedValueOnce(twoPages.slice(0, 50)).mockResolvedValueOnce(twoPages.slice(50))
+      .mockResolvedValueOnce([row(6, 8)]).mockResolvedValueOnce([row(6, 8)])
+      .mockResolvedValueOnce(twoPages.slice(0, 50)).mockResolvedValueOnce(finishedTail);
+    const { store, router, list } = await openGlobalTwoPages(get);
+    await router.push('/deployments?serviceId=8'); await flushPromises();
+    await store.restoreHistory(() => true);
+    list.unmount(); await flushPromises();
+    expect(get.mock.calls.slice(4)).toEqual([['deployments/?limit=50'], ['deployments/?limit=50&before_id=51']]);
+    expect(store.deployments[50].finished).toBeInstanceOf(Date);
+  });
+
+  it('returns to the global window on leaving a filter so a later reconnect refreshes it', async () => {
+    const get = vi.fn().mockResolvedValueOnce(twoPages.slice(0, 50)).mockResolvedValueOnce(twoPages.slice(50))
+      .mockResolvedValueOnce([row(6, 8)])
+      .mockResolvedValueOnce(twoPages.slice(0, 50)).mockResolvedValueOnce(finishedTail);
+    const { store, router, list } = await openGlobalTwoPages(get);
+    await router.push('/deployments?serviceId=8'); await flushPromises();
+    list.unmount(); await flushPromises();
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(store.historyServiceId).toBeUndefined();
+    await store.restoreHistory(() => true);
+    expect(get.mock.calls.slice(3)).toEqual([['deployments/?limit=50'], ['deployments/?limit=50&before_id=51']]);
+    expect(store.deployments[50].finished).toBeInstanceOf(Date);
+    expect(store.historyRecovery).toBeNull();
+  });
+
+  it('keeps a global reconnect refresh pending when a filter retires it', async () => {
+    let finishGlobal!: (rows: unknown[]) => void;
+    const get = vi.fn().mockResolvedValueOnce(twoPages.slice(0, 50)).mockResolvedValueOnce(twoPages.slice(50))
+      .mockImplementationOnce(() => new Promise(resolve => { finishGlobal = resolve; }))
+      .mockResolvedValueOnce([row(6, 8)])
+      .mockResolvedValueOnce(twoPages.slice(0, 50)).mockResolvedValueOnce(finishedTail);
+    const { store, router, list } = await openGlobalTwoPages(get);
+    const refresh = store.restoreHistory(() => true);
+    await router.push('/deployments?serviceId=8'); await flushPromises();
+    finishGlobal(twoPages.slice(0, 50));
+    await refresh;
+    expect(store.deployments[50].finished).toBeNull();
+    list.unmount(); await flushPromises();
+    expect(get.mock.calls.slice(4)).toEqual([['deployments/?limit=50'], ['deployments/?limit=50&before_id=51']]);
+    expect(store.deployments[50].finished).toBeInstanceOf(Date);
+  });
+});

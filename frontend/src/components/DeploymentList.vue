@@ -22,10 +22,7 @@ const serviceId = computed(() => {
   const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
   return isId(id) && id <= POSTGRES_INTEGER_MAX ? id : null;
 });
-watch(serviceId, (id) => {
-  if (id === null) deploymentStore.resetHistoryWindow(null);
-  else void deploymentStore.openHistory(id);
-}, { immediate: true });
+watch(serviceId, (id) => { void deploymentStore.openHistory(id); }, { immediate: true });
 onUnmounted(() => { void deploymentStore.leaveHistory(); });
 const stepStore = useSteps();
 /** Steps cannot change a final result; only rows without one look at live steps. */
