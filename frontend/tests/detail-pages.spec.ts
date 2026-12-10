@@ -608,6 +608,18 @@ describe('following the running step', () => {
     await follow.setValue(false);
     await follow.setValue(true); await flushPromises();
     expect(scrolled()).toEqual([['2', { behavior: 'auto', block: 'nearest' }]]);
+
+    // Between steps nothing runs: resuming leaves the page where it is.
+    const steps = useSteps();
+    for (const id of [1, 2]) steps.addStep({ ...steps.steps[id], state: 'success', finished: new Date(Date.UTC(2026, 11, 1, 10, 1, id)) });
+    scroll.mockClear();
+    await follow.setValue(false);
+    await follow.setValue(true); await flushPromises();
+    expect(scroll).not.toHaveBeenCalled();
+    running(1, 3);
+    await follow.setValue(false);
+    await follow.setValue(true); await flushPromises();
+    expect(scrolled()).toEqual([['3', { behavior: 'auto', block: 'nearest' }]]);
     wrapper.unmount();
   });
 

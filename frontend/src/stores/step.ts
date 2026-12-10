@@ -127,14 +127,17 @@ export const useSteps = defineStore("steps", {
       return state.stepsInProgressByDeployment[deploymentId]?.[4];
     },
     /**
-     * The most recent step observed running while the deployment is unfinished.
+     * The newest scroll candidate that is still running while the deployment is unfinished.
+     * Candidates keep the row they were observed with, so the current row decides.
      *
      * @param deploymentId {number} The deployment id
-     * @returns {Step | undefined} The newest running-step candidate
+     * @returns {Step | undefined} The newest step that is running now
      */
     latestRunningStep: (state) => (deploymentId: number): Step | undefined => {
       if (useDeployments().deployments[deploymentId]?.finished) return undefined;
-      return state.stepsInProgressByDeployment[deploymentId]?.[0];
+      return (state.stepsInProgressByDeployment[deploymentId] ?? [])
+        .map(candidate => state.steps[candidate.id])
+        .find(step => step?.state === "running");
     },
   },
   actions: {

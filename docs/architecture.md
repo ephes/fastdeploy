@@ -826,8 +826,8 @@ their completions, so the fifth entry remains the scroll target. The deployment 
 owns all step scrolling in one watcher that runs after rendering, so steps rendered
 together cause at most one `scrollIntoView`. It scrolls only while "Follow the running
 step" is checked; resuming scrolls to the target, or with fewer than five candidates
-brings the newest running step into view (`block: "nearest"`). Another deployment
-starts following again. Deletion removes
+brings the newest step that is still running into view (`block: "nearest"`; between
+steps it leaves the page as it is). Another deployment starts following again. Deletion removes
 a candidate. Deployment completion from REST or WebSocket and WebSocket
 deletion events retire this metadata for that retained history. Inactive histories
 and their markers follow the retention budgets below.
