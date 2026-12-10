@@ -49,6 +49,7 @@ export const useDeployments = defineStore("deployments", {
       recordRequests: markRaw(new Map<number, symbol>()),
       pendingStartDeletions: markRaw(new Set<Set<number>>()),
       historyIds: [] as number[],
+      activeHistoryRefresh: null as (() => boolean) | null,
       deferredHistoryRefresh: null as (() => boolean) | null,
       historyRestorePages: null as number | null,
       historyBeforeId: null as number | null,
@@ -309,6 +310,7 @@ export const useDeployments = defineStore("deployments", {
       }
     },
     invalidateHistoryFilter() {
+      if (this.activeHistoryRefresh) this.deferredHistoryRefresh = this.activeHistoryRefresh;
       this.historyGeneration++;
       this.historyServiceId = null;
       this.historyIds = [];
@@ -319,19 +321,20 @@ export const useDeployments = defineStore("deployments", {
       this.historyError = "";
       this.historyRetryAppend = false;
     },
-    leaveInvalidHistory() {
-      if (this.historyServiceId !== null) return;
-      this.historyServiceId = undefined;
+    leaveHistory() {
+      if (this.historyServiceId === null) this.historyServiceId = undefined;
       const ownsRefresh = this.deferredHistoryRefresh;
       this.deferredHistoryRefresh = null;
-      if (ownsRefresh?.()) return this.restoreHistory(ownsRefresh);
+      if (ownsRefresh?.()) {
+        this.historyServiceId = undefined;
+        return this.restoreHistory(ownsRefresh);
+      }
     },
     /** Restore the visible depth, retaining the target if a socket drops mid-refresh. */
     async restoreHistory(ownsRefresh: () => boolean) {
-      if (this.historyServiceId === null) {
-        this.deferredHistoryRefresh = ownsRefresh;
-        return;
-      }
+      if (this.historyServiceId === null || this.deferredHistoryRefresh) this.deferredHistoryRefresh = ownsRefresh;
+      if (this.historyServiceId === null) return;
+      this.activeHistoryRefresh = ownsRefresh;
       const pages = Math.min(
         MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE,
         Math.max(1, this.historyRestorePages ?? 0, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE)),
@@ -346,6 +349,7 @@ export const useDeployments = defineStore("deployments", {
         await this.fetchDeployments(serviceId, true, ownsRefresh);
       }
       if (isCurrent() && !this.historyError) this.historyRestorePages = null;
+      if (this.activeHistoryRefresh === ownsRefresh) this.activeHistoryRefresh = null;
     },
     retryHistory() {
       if (this.historyServiceId === null || this.historyLoading || !this.historyError) return;
@@ -361,7 +365,6 @@ export const useDeployments = defineStore("deployments", {
       const isCurrentSession = rememberSession();
       if (!loadMore) {
         this.historyGeneration++;
-        this.deferredHistoryRefresh = null;
         this.historyServiceId = serviceId;
         this.historyRestorePages = null;
       }
@@ -428,6 +431,7 @@ export const useDeployments = defineStore("deployments", {
           this.adoptResult(page);
           if (this.deployments[deployment.id]) historyIds.add(deployment.id);
         }
+        if (!loadMore && requestedServiceId === undefined) this.deferredHistoryRefresh = null;
         this.historyIds = [...historyIds];
         this.pruneHistory();
         // Advance using the server page even when an event deleted its last row.

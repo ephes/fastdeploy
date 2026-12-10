@@ -26,7 +26,7 @@ watch(serviceId, (id) => {
   if (id === null) deploymentStore.invalidateHistoryFilter();
   else void deploymentStore.fetchDeployments(id);
 }, { immediate: true });
-onUnmounted(() => { void deploymentStore.leaveInvalidHistory(); });
+onUnmounted(() => { void deploymentStore.leaveHistory(); });
 const stepStore = useSteps();
 /** Steps cannot change a final result; only rows without one look at live steps. */
 const isFinal = (deployment: Deployment) => deployment.result === 'failed' || (!!deployment.finished && !!deployment.result);

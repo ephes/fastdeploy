@@ -189,7 +189,10 @@ GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249 (eight affected package nodes).
 
 Replacing a socket retires its callbacks and pending reconnect waits. Only the
 current socket can authenticate or update stores. After reconnect authentication,
-service and history refreshes start immediately. Retained deployment step inventories
+services refresh immediately. An invalid service filter pauses deployment history recovery,
+including a refresh already in flight. Opening global history refreshes the shared deployment
+cache. If the user visits another filtered history first, recovery of the shared cache resumes
+when they leave the history view. Retained deployment step inventories
 run at most four at a time per WebSocket client. Logout or a socket replacement
 retires queued work from the old refresh. In-flight requests keep their slots
 until they settle, and retired requests cannot publish results.

@@ -108,24 +108,44 @@ it('discards an outstanding page and its cursor across back/forward to an invali
   list.unmount();
 });
 
-it('resumes a deferred reconnect refresh for the Services view after leaving invalid history', async () => {
-  const pinia = createPinia();
-  const store = useDeployments(pinia);
-  const row = { id: 5, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'fixture' };
-  const get = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([
-    { ...row, finished: '2026-11-01T00:00:05Z' },
-  ]);
-  store.client = { get } as any;
-  const router = createRouter({ history: createMemoryHistory(), routes });
-  await router.push('/deployments?serviceId=7');
-  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
-  await flushPromises();
-  await router.push('/deployments?serviceId=abc');
-  await store.restoreHistory(() => true);
-  expect(get).toHaveBeenCalledTimes(1);
-  expect(store.deployments[5].finished).toBeNull();
-  list.unmount();
-  await flushPromises();
-  expect(get.mock.calls).toEqual([['deployments/?limit=50&service_id=7'], ['deployments/?limit=50']]);
-  expect(store.deployments[5].finished).toBeInstanceOf(Date);
-});
+it.each(['already running', 'while invalid', 'via another service'])(
+  'recovers shared deployments after invalid history (reconnect %s)', async scenario => {
+    const pinia = createPinia();
+    const store = useDeployments(pinia);
+    const row = { id: 5, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'fixture' };
+    const finishedRows = [{ ...row, finished: '2026-11-01T00:00:05Z' }];
+    const get = vi.fn().mockResolvedValueOnce([row]);
+    let finishRefresh!: (rows: unknown[]) => void;
+    if (scenario === 'already running') {
+      get.mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }));
+    }
+    if (scenario === 'via another service') get.mockResolvedValueOnce([]);
+    get.mockResolvedValueOnce(finishedRows);
+    store.client = { get } as any;
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    await router.push('/deployments?serviceId=7');
+    const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+    const expected = [['deployments/?limit=50&service_id=7']];
+    const pending = scenario === 'already running' ? store.restoreHistory(() => true) : null;
+    await router.push('/deployments?serviceId=abc');
+    if (pending) {
+      finishRefresh(finishedRows);
+      await pending;
+      expected.push(['deployments/?limit=50&service_id=7']);
+    } else {
+      await store.restoreHistory(() => true);
+    }
+    expect(get.mock.calls).toEqual(expected);
+    if (scenario === 'via another service') {
+      await router.push('/deployments?serviceId=8');
+      await flushPromises();
+      expected.push(['deployments/?limit=50&service_id=8']);
+    }
+    expect(store.deployments[5].finished).toBeNull();
+    list.unmount();
+    await flushPromises();
+    expect(get.mock.calls).toEqual([...expected, ['deployments/?limit=50']]);
+    expect(store.deployments[5].finished).toBeInstanceOf(Date);
+  },
+);
