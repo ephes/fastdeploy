@@ -42,7 +42,10 @@ closes the websocket. When the server refuses the session's token on the websock
 (it closes the socket at token expiry; the reconnect is refused), the client logs
 out, the login page shows "Your session has expired. Please log in again." and
 the page the user was on becomes the login page's `redirect` parameter. The router
-guard does the same for any page opened without a session. After login the client
+guard does the same when in-app navigation reaches a matched page without a session
+(the entry document `/static/index.html` matches no route and keeps no target).
+FastDeploy serves the interface only from `/static/index.html`, so a deep link opened
+directly from outside the app is not served by the backend. After login the client
 follows `redirect` only to an internal path the router matches (no scheme or host,
 no `//`, backslashes or control characters, not the login page itself); anything
 else leads to the start page.

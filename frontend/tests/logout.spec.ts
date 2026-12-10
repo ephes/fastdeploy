@@ -1,3 +1,4 @@
+import { ref } from "vue";
 import { vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { initPinia } from "./conftest";
@@ -491,7 +492,7 @@ describe("Logout", () => {
     socket.open();
     socket.receive(apiDeployment);
     const push = vi.fn();
-    authStore.router = { push, currentRoute: { value: { fullPath: "/deployments/7?tab=steps" } } };
+    authStore.router = { push, currentRoute: ref({ fullPath: "/deployments/7?tab=steps" }) };
 
     socket.receive({ type: "authentication", status: "failure" });
     await vi.advanceTimersByTimeAsync(10_000);
@@ -507,7 +508,7 @@ describe("Logout", () => {
   it("explains a session that expired on the server and returns to the page after login", async () => {
     const { authStore, socket } = await aliceSession();
     const push = vi.fn();
-    authStore.router = { push, currentRoute: { value: { fullPath: "/services/1" } } };
+    authStore.router = { push, currentRoute: ref({ fullPath: "/services/1" }) };
 
     // at expiry the server warns, then closes the socket ...
     socket.receive({ type: "warning", detail: "Your session has expired." });
@@ -531,7 +532,7 @@ describe("Logout", () => {
   it("does not keep an external page as return target on expiry", async () => {
     const { authStore, socket } = await aliceSession();
     const push = vi.fn();
-    authStore.router = { push, currentRoute: { value: { fullPath: "//evil.example/" } } };
+    authStore.router = { push, currentRoute: ref({ fullPath: "//evil.example/" }) };
 
     socket.receive({ type: "authentication", status: "failure" });
 
@@ -542,7 +543,7 @@ describe("Logout", () => {
   it("a deliberate logout shows no expiry notice and keeps no return target", async () => {
     const { authStore, socket } = await aliceSession();
     const push = vi.fn();
-    authStore.router = { push, currentRoute: { value: { fullPath: "/services/1" } } };
+    authStore.router = { push, currentRoute: ref({ fullPath: "/services/1" }) };
     authStore.errorMessage = SESSION_EXPIRED_MESSAGE;
 
     authStore.logout();

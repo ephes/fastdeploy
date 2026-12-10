@@ -53,9 +53,11 @@ export function afterLoginTarget(router: Router, redirectParameter: unknown): st
 
 /**
  * Navigation guard: every page but the login page needs a session.
- * The requested page is kept as `redirect`, so the login can return to it.
+ * A requested page of the web interface is kept as `redirect`, so the
+ * login can return to it; an unmatched location (such as the entry
+ * document `/static/index.html`) is not.
  */
 export function requireLogin(to: RouteLocationNormalized, isAuthenticated: boolean): true | RouteLocationRaw {
   if (isAuthenticated || to.name === "login") return true;
-  return loginLocation(to.fullPath);
+  return loginLocation(to.matched.length > 0 ? to.fullPath : null);
 }

@@ -73,6 +73,13 @@ describe('loginLocation and requireLogin', () => {
     expect(router.currentRoute.value.query).toStrictEqual({ redirect: '/deployments/7?tab=steps' });
   });
 
+  it('keeps no return target for an unmatched entry location', async () => {
+    setActivePinia(createPinia());
+    const router = makeRouter();
+    await router.push('/static/index.html');
+    expect(router.currentRoute.value.fullPath).toBe('/login');
+  });
+
   it('lets a signed-in user through', async () => {
     setActivePinia(createPinia());
     useAuth().accessToken = 'synthetic-token';
@@ -132,6 +139,33 @@ describe('Login page', () => {
       expect(router.currentRoute.value.fullPath).toBe('/');
       wrapper.unmount();
     });
+});
+
+describe('Session expiry with the real router', () => {
+  it('returns to the page that was open when the session expired', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const router = makeRouter();
+    const auth = useAuth();
+    auth.accessToken = 'synthetic-token';
+    await router.push('/deployments/7?tab=steps');
+    await router.isReady();
+    // App.vue hands the router to the store, as in the running app
+    const wrapper = mount(App, { global: { plugins: [pinia, router] } });
+
+    auth.logout({ expired: true });
+    await flushPromises();
+
+    expect(router.currentRoute.value.name).toBe('login');
+    expect(router.currentRoute.value.query).toStrictEqual({ redirect: '/deployments/7?tab=steps' });
+    expect(wrapper.get('[role="alert"]').text()).toBe(SESSION_EXPIRED_MESSAGE);
+
+    vi.spyOn(auth, 'login').mockImplementation(async () => { auth.accessToken = 'synthetic-token'; });
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/deployments/7?tab=steps');
+    wrapper.unmount();
+  });
 });
 
 describe('Logout button', () => {

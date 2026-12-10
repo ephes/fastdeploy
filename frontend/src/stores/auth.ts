@@ -1,4 +1,4 @@
-import { computed, markRaw, reactive, toRefs, watch } from "vue";
+import { computed, markRaw, reactive, toRefs, unref, watch } from "vue";
 import { createWebsocketClient } from "../websocket";
 import { defineStore, acceptHMRUpdate, getActivePinia } from "pinia";
 import { WebsocketClient } from "../typings";
@@ -220,7 +220,8 @@ export const useAuth = defineStore("auth", () => {
      */
     logout(options: { expired?: boolean } = {}) {
       const router = state.router;
-      const returnTo: unknown = options.expired ? router?.currentRoute?.value?.fullPath : undefined;
+      // The reactive state unwraps the router's currentRoute ref; unref covers both shapes.
+      const returnTo: unknown = options.expired ? unref(router?.currentRoute)?.fullPath : undefined;
       useAuth(pinia).endSession();
       state.errorMessage = options.expired ? SESSION_EXPIRED_MESSAGE : null;
       if (router) {

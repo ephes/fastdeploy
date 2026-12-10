@@ -35,10 +35,12 @@ Unreleased
   When the server ends the session (the websocket closes at token expiry and the reconnect is
   refused), the login page says "Your session has expired. Please log in again." instead of
   appearing without explanation.
-- Web interface: pages opened without a session, and the page open when the session expired,
-  are kept as `redirect` parameter of the login page; logging in returns there. Only internal
-  paths the router knows are followed; external, protocol-relative or backslash targets and
-  unknown paths lead to the start page.
+- Web interface: when navigation inside the interface reaches a page without a session, and
+  for the page open when the session expired, the login page keeps that page as `redirect`
+  parameter; logging in returns there. Only internal paths the router knows are followed;
+  external, protocol-relative or backslash targets and unknown paths lead to the start page.
+  Opening such a link directly from outside still needs server support: FastDeploy serves the
+  interface only from `/static/index.html`.
 
 ### Changed
 - Web interface: debug `console.log` output (router guard, deployment getter, websocket
