@@ -305,3 +305,30 @@ describe('deferred global recovery', () => {
     expect(store.deployments[50].finished).toBeInstanceOf(Date);
   });
 });
+
+it('keeps the saved global depth when all services open before the replacement socket recovers', async () => {
+  const pinia = createPinia();
+  const store = useDeployments(pinia);
+  const rows = Array.from({ length: 51 }, (_, index) => ({
+    id: 100 - index, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'fixture',
+  }));
+  const get = vi.fn().mockResolvedValueOnce(rows.slice(0, 50)).mockResolvedValueOnce(rows.slice(50))
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce(rows.slice(0, 50))
+    .mockResolvedValueOnce(rows.slice(0, 50)).mockResolvedValueOnce([{ ...rows[50], finished: '2026-11-01T00:01:00Z' }]);
+  store.client = { get } as any;
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push('/deployments');
+  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  await list.get('button').trigger('click');
+  await flushPromises();
+  let connected = true;
+  await router.push('/deployments?serviceId=8'); await flushPromises();
+  await store.restoreHistory(() => connected);
+  connected = false; // the socket is replaced before the global recovery runs
+  await router.push('/deployments'); await flushPromises();
+  await store.restoreHistory(() => true);
+  expect(get.mock.calls.slice(4)).toEqual([['deployments/?limit=50'], ['deployments/?limit=50'], ['deployments/?limit=50&before_id=51']]);
+  expect(store.deployments[50].finished).toBeInstanceOf(Date);
+  list.unmount();
+});

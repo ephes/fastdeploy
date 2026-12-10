@@ -333,7 +333,8 @@ export const useDeployments = defineStore("deployments", {
       if (serviceId === null) return;
       const recovery = this.historyRecovery;
       if (serviceId === undefined && recovery?.ownsRefresh()) return this.restoreHistory(recovery.ownsRefresh);
-      if (serviceId === undefined) this.globalHistoryPages = 0;
+      // Keep the saved depth while a replaced socket's recovery waits for its successor.
+      if (serviceId === undefined && !recovery) this.globalHistoryPages = 0;
       return this.fetchDeployments(serviceId);
     },
     /** The shared cache is the global window: return to it and finish a deferred global recovery. */
