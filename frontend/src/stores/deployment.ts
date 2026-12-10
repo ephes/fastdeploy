@@ -11,6 +11,7 @@ import { Deployment, Message, DeploymentById } from "../typings";
 const HISTORY_PAGE_SIZE = 50;
 const MAX_HISTORY_ROWS = 200;
 const MAX_RETIRED_FINISHES = 100;
+const POSTGRES_INTEGER_MAX = 2147483647;
 
 export class DeploymentServiceChangedError extends Error {
   constructor() {
@@ -35,6 +36,8 @@ export const useDeployments = defineStore("deployments", {
       pendingStarts: [] as Set<number>[],
       /** Finishes refused by the retirement fence, kept for a row admitted later as unfinished. */
       retiredFinishes: markRaw(new Map<number, Deployment>()),
+      /** Latest single-row request per deployment id (fetchDeployment). */
+      recordRequests: markRaw(new Map<number, number>()),
       pendingStartDeletions: markRaw(new Set<Set<number>>()),
       historyIds: [] as number[],
       historyRestorePages: null as number | null,
@@ -247,22 +250,29 @@ export const useDeployments = defineStore("deployments", {
      * Load one deployment's record, for a detail page opened without it (reload, bookmark).
      *
      * Uses the history endpoint with `limit=1` below `id + 1`: the user session may read it,
-     * while `GET /deployments/{id}` needs a service token. The row is admitted like a history
-     * page row: events received meanwhile and a row already present win, a finish is never
-     * reopened, and nothing is published after the session ended. The row is not added to
-     * the history window. Returns whether the deployment exists; throws on a failed or
+     * while `GET /deployments/{id}` needs a service token. Only the latest request for an id
+     * publishes. The row is admitted like a history page row: events received meanwhile win and
+     * a finish is never reopened; nothing is published after the session ended. The row is not
+     * added to the history window. Returns whether the deployment exists; throws on a failed or
      * invalid response.
      */
     async fetchDeployment(id: number): Promise<boolean> {
       const isCurrentSession = rememberSession();
+      const request = (this.recordRequests.get(id) ?? 0) + 1;
+      this.recordRequests.set(id, request);
       const changed = markRaw(new Set<number>());
       this.pendingFetches.push(changed);
       try {
-        const params = new URLSearchParams({ limit: "1", before_id: String(id + 1) });
+        const params = new URLSearchParams({ limit: "1" });
+        // The newest deployment needs no cursor; the backend caps before_id at the storage range.
+        const beforeId = id < POSTGRES_INTEGER_MAX ? id + 1 : null;
+        if (beforeId !== null) params.set("before_id", String(beforeId));
         const response = await this.client.get<unknown>(`deployments/?${params}`);
-        const [row] = deploymentPage(response, undefined, id + 1);
-        if (!row || row.id !== id) return !!this.deployments[id];
-        if (isCurrentSession() && !changed.has(id) && !this.deployments[id]) {
+        const [row] = deploymentPage(response, undefined, beforeId);
+        const known = this.deployments[id];
+        if (!isCurrentSession() || this.recordRequests.get(id) !== request) return !!known;
+        if (!row || row.id !== id) return !!known;
+        if (!changed.has(id) && !(known?.finished && !row.finished)) {
           const deployment = this.withRetiredFinish(row);
           this.deployments[id] = deployment;
           if (deployment.finished) useSteps().finishDeployment(id);
@@ -270,6 +280,7 @@ export const useDeployments = defineStore("deployments", {
         }
         return !!this.deployments[id];
       } finally {
+        if (this.recordRequests.get(id) === request) this.recordRequests.delete(id);
         this.pendingFetches = this.pendingFetches.filter((pending) => pending !== changed);
       }
     },

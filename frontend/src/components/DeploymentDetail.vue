@@ -59,13 +59,17 @@ async function fetchSteps() {
 /** The deployment record is being loaded because the page opened without it (reload, bookmark). */
 const recordLoading = ref(false);
 const recordError = ref(false);
+/** The server confirmed that no such deployment exists. */
+const recordMissing = ref(false);
+let recordVisit = 0;
 async function fetchRecord(id: number) {
+  const visit = ++recordVisit;
   const isCurrentSession = rememberSession();
-  const owns = () => deploymentId.value === id && isCurrentSession();
+  const owns = () => visit === recordVisit && deploymentId.value === id && isCurrentSession();
   recordLoading.value = true;
-  recordError.value = false;
   try {
-    await deploymentStore.fetchDeployment(id);
+    const exists = await deploymentStore.fetchDeployment(id);
+    if (owns()) recordMissing.value = !exists;
   } catch {
     if (owns()) recordError.value = true;
   } finally {
@@ -76,9 +80,11 @@ watch([deploymentId, () => !!deployment.value?.finished], ([id, finished], [prev
   if (id !== previousId) {
     deploymentStore.displayedDeploymentId = id;
     deploymentStore.pruneHistory();
+    recordVisit++;
     recordLoading.value = false;
     recordError.value = false;
-    if (!deployment.value && Number.isInteger(id) && id > 0 && id < 2147483647) void fetchRecord(id);
+    recordMissing.value = false;
+    if (!deployment.value && Number.isInteger(id) && id > 0 && id <= 2147483647) void fetchRecord(id);
   }
   if (id !== previousId || (finished && !wasFinished)) void fetchSteps();
 }, { immediate: true });
@@ -121,9 +127,9 @@ onBeforeUnmount(() => {
       </div>
     </dl>
     <p v-else-if="recordError" class="notice">Could not load this deployment's details. Refresh to try again.</p>
-    <p v-else-if="!recordLoading && !loading && !error" class="notice">Deployment not found in loaded history.</p>
+    <p v-else-if="recordMissing || (!recordLoading && !loading && !error)" class="notice">Deployment not found in loaded history.</p>
     <p v-if="loading" role="status">Loading steps…</p>
-    <div v-else-if="error" role="alert">{{ error }} <button @click="fetchSteps">Retry</button></div>
+    <div v-else-if="error && !recordMissing" role="alert">{{ error }} <button @click="fetchSteps">Retry</button></div>
     <div v-if="stepsVisible && steps.length" class="progress">
       <div class="segments" :class="{ dense: steps.length > 40 }" aria-hidden="true">
         <i v-for="step of steps" :key="step.id" :class="step.state"></i>

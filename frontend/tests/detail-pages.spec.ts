@@ -33,6 +33,8 @@ async function setup(component: any, path: string) {
     { path: '/deployments/:id', component: DeploymentDetail },
     { path: '/deployments', component: { template: '<p>History</p>' } },
   ] });
+  // Detail pages opened without their row load it; keep tests off any local backend.
+  useDeployments().client = { get: vi.fn().mockResolvedValue([]) } as any;
   await router.push(path);
   await router.isReady();
   return { router, mount: () => mount(component, { global: { plugins: [pinia, router] } }) };
@@ -135,7 +137,6 @@ it('keeps deployment metadata, steps, loading, error and retry scoped to the cur
   const page = await setup(DeploymentDetail, '/deployments/1');
   const deployments = useDeployments();
   deployments.deployments = { 1: { id: 1, origin: 'first' }, 2: { id: 2, origin: 'second' } } as any;
-  deployments.client = { get: vi.fn().mockResolvedValue([]) } as any;
   const steps = useSteps();
   const one = deferred<void>(); const two = deferred<void>();
   const fetch = vi.spyOn(steps, 'fetchStepsFromDeployment').mockResolvedValue(undefined)
@@ -243,6 +244,8 @@ it('keeps committed steps and live updates visible when a detail refresh fails',
   const get = vi.fn().mockResolvedValueOnce([initial]).mockReturnValueOnce(refresh.promise)
     .mockResolvedValueOnce([live, initial]).mockReturnValueOnce(nextDeployment.promise);
   store.client = { get } as any;
+  useDeployments().client = { get: vi.fn().mockResolvedValue([{ id: 1, service_id: 1,
+    started: '2026-12-01T10:00:00Z', finished: null, origin: 'fixture-origin', user: 'fixture-user' }]) } as any;
 
   const wrapper = page.mount();
   expect(wrapper.get('[role="status"]').text()).toBe('Loading steps…');
@@ -471,6 +474,39 @@ describe('deployment detail opened without its record (reload, bookmark)', () =>
     await flushPromises();
     expect(store.deployments[5].finished).toEqual(finished);
     expect(wrapper.text()).toContain('event-user');
+    wrapper.unmount();
+  });
+
+  it('publishes only the latest request when returning to a deployment', async () => {
+    const first = deferred<unknown>(); const latest = deferred<unknown>();
+    const responses = [first.promise, Promise.resolve([row(6)]), latest.promise];
+    const { page, wrapper } = await open('/deployments/5', () => responses.shift()!);
+    await page.router.push('/deployments/6'); await flushPromises();
+    await page.router.push('/deployments/5'); await flushPromises();
+    latest.resolve([row(5, '2026-12-01T10:01:00Z')]); await flushPromises();
+    expect(wrapper.text()).not.toContain('Loading');
+    first.resolve([row(5)]); await flushPromises();
+    expect(useDeployments().deployments[5].finished).toBeInstanceOf(Date);
+    expect(wrapper.text()).toContain('Finished');
+    wrapper.unmount();
+  });
+
+  it('asks for the newest row without a cursor at the top of the id range', async () => {
+    const { wrapper } = await open('/deployments/2147483647', async () => [row(2147483647)]);
+    await flushPromises();
+    expect(useDeployments().client.get).toHaveBeenCalledWith('deployments/?limit=1');
+    expect(wrapper.text()).toContain('fixture-user');
+    wrapper.unmount();
+  });
+
+  it('shows the confirmed missing deployment instead of the steps error', async () => {
+    const page = await setup(DeploymentDetail, '/deployments/5');
+    useDeployments().client = { get: vi.fn().mockResolvedValue([]) } as any;
+    vi.spyOn(useSteps(), 'fetchStepsFromDeployment').mockRejectedValue(new Error('404'));
+    const wrapper = page.mount();
+    await flushPromises();
+    expect(wrapper.text()).toContain('Deployment not found');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
