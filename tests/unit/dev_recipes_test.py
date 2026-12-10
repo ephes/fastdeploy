@@ -136,3 +136,52 @@ def test_dev_postgres_treats_missing_lsof_as_a_free_port(tmp_path: Path) -> None
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "55439"
+
+
+@pytest.mark.parametrize(
+    "tool,script",
+    [
+        ("pg_isready", None),
+        ("pg_isready", "not executable"),
+        ("lsof", "missing interpreter"),
+        ("lsof", "dangling symlink"),
+        ("lsof", "echo >&2; exit 1"),
+        ("lsof", "exit 2"),
+        ("lsof", "echo 'probe failed' >&2; exit 1"),
+        ("lsof", "echo 1234"),
+    ],
+)
+def test_dev_backend_stops_before_supervision_on_probe_failure(
+    recipes: Path, monkeypatch: pytest.MonkeyPatch, tool: str, script: str | None
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost:55438/deploy")
+    probe_bin = recipes / "probe-bin"
+    probe_bin.mkdir()
+    monkeypatch.setenv("PROBE_BIN", str(probe_bin))
+    monkeypatch.setenv("PROBE_PYTHON", sys.executable)
+    stub(probe_bin, "python", 'exec "$PROBE_PYTHON" "$@"')
+    stub(recipes, "lsof", "exit 1")  # Web port preflight
+    stub(recipes, "honcho", 'if [ "$1" = run ]; then shift 2; PATH="$PROBE_BIN" exec "$@" > "$PROBE_BIN/stdout"; fi')
+    if tool == "lsof":
+        stub(probe_bin, "pg_isready", "exit 2")
+    if script == "not executable":
+        (probe_bin / tool).touch(mode=0o644)
+    elif script == "missing interpreter":
+        (probe_bin / tool).write_text(f"#!{probe_bin}/absent\n")
+        (probe_bin / tool).chmod(0o755)
+    elif script == "dangling symlink":
+        (probe_bin / tool).symlink_to(probe_bin / "absent")
+    elif script is not None:
+        stub(probe_bin, tool, script)
+
+    result = run_recipe("dev-backend")
+    assert result.returncode != 0
+    assert (probe_bin / "stdout").read_text() == ""
+    assert "honcho start" not in (recipes / "commands").read_text()
+    assert "Traceback" not in result.stderr
+    if tool == "pg_isready":
+        assert "pg_isready" in result.stderr and "PATH" in result.stderr
+    elif script == "echo 1234":
+        assert "PID: 1234" in result.stderr
+    else:
+        assert "lsof" in result.stderr and "55438" in result.stderr
