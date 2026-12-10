@@ -3,6 +3,9 @@
 The domain predicate (model.Deployment.succeeded_with / plan_rank), the
 in-memory repository and the SQL query must all choose the same deployment
 from the same history, or all choose none.
+
+The same histories hold the history result of each deployment
+(model.Deployment.result_with) to the repositories' step counts.
 """
 
 from dataclasses import dataclass
@@ -48,6 +51,14 @@ CASES = [
     Case("missing-step-state", (Past("older", ("success",), start=-10), Past("legacy", ("success", None))), "older"),
     Case("only-missing-step-state", (Past("legacy", (None,)),), None),
     Case(
+        "running-failure",
+        (Past("older", ("success",), start=-10), Past("failing", ("success", "failure"), finished=False)),
+        "older",
+    ),
+    Case(
+        "unfinished-without-steps", (Past("older", ("success",), start=-10), Past("new", (), finished=False)), "older"
+    ),
+    Case(
         "foreign-service",
         (Past("own", ("success",), start=-10), Past("foreign", ("success",), start=10, service=OTHER)),
         "own",
@@ -70,8 +81,8 @@ CASES = [
 ]
 
 
-async def choose(uow, case: Case, *, sql: bool) -> tuple[str | None, str | None]:
-    """Store the case's history and return (repository choice, domain choice) as labels."""
+async def store(uow, case: Case, *, sql: bool):
+    """Store the case's history; return the services, the labels by id and each deployment with its steps."""
     async with uow:
         services = {name: model.Service(name=name) for name in (OWN, OTHER)}
         for service in services.values():
@@ -100,7 +111,12 @@ async def choose(uow, case: Case, *, sql: bool) -> tuple[str | None, str | None]
                 steps.append(model.Step(name=step.name, state=state, deployment_id=deployment.id))
             histories.append((deployment, steps))
         await uow.commit()
+    return services, labels, histories
 
+
+async def choose(uow, case: Case, *, sql: bool) -> tuple[str | None, str | None]:
+    """Store the case's history and return (repository choice, domain choice) as labels."""
+    services, labels, histories = await store(uow, case, sql=sql)
     own_id = services[OWN].id
     async with uow:
         chosen = await uow.deployments.get_last_successful_deployment_id(own_id)
@@ -108,3 +124,16 @@ async def choose(uow, case: Case, *, sql: bool) -> tuple[str | None, str | None]
     successful = [d for d, steps in histories if d.service_id == own_id and d.succeeded_with(steps)]
     domain = max(successful, key=model.Deployment.plan_rank).id if successful else None
     return labels[chosen] if chosen is not None else None, labels[domain] if domain is not None else None
+
+
+async def results(uow, case: Case, *, sql: bool) -> tuple[dict[str, str], dict[str, str]]:
+    """Store the case's history and return (repository results, domain results) by label."""
+    _, labels, histories = await store(uow, case, sql=sql)
+    async with uow:
+        page = await uow.deployments.list_with_step_counts()
+    repository = {labels[d.id]: model.deployment_result(d.finished is not None, counts) for d, counts in page}
+    domain = {labels[d.id]: d.result_with(steps) for d, steps in histories}
+    for d, steps in histories:
+        # The history result and the plan rule never disagree about success.
+        assert (domain[labels[d.id]] == "succeeded") == d.succeeded_with(steps)
+    return repository, domain

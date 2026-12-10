@@ -1,4 +1,5 @@
 import abc
+from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from sqlalchemy import and_, delete, func, or_, select, text, update
@@ -269,6 +270,22 @@ class AbstractDeploymentRepository(abc.ABC):
         """Latest successful deployment by start time (nulls last), then greatest ID."""
         raise NotImplementedError
 
+    @abc.abstractmethod
+    async def list_with_step_counts(
+        self,
+        *,
+        limit: int | None = None,
+        before_id: int | None = None,
+        service_id: int | None = None,
+    ) -> Sequence[tuple[model.Deployment, model.StepCounts]]:
+        """
+        A history page like ``list`` with each deployment's step counts, read in one statement
+        (one snapshot, no query per deployment).
+
+        A step with a missing state (a legacy NULL) counts in ``total`` only.
+        """
+        raise NotImplementedError
+
 
 class SqlAlchemyDeploymentRepository(AbstractDeploymentRepository):
     def __init__(self, session):
@@ -436,6 +453,34 @@ class SqlAlchemyDeploymentRepository(AbstractDeploymentRepository):
         result = await self.session.execute(statement, {"service_id": service_id})
         return result.scalar_one_or_none()
 
+    async def list_with_step_counts(self, *, limit=None, before_id=None, service_id=None):
+        def step_count(state=None):
+            # Correlated per row (index ix_step_deployment_id_id); the page query keeps its plan.
+            count = (
+                select(func.count()).select_from(orm.steps).where(orm.steps.c.deployment_id == orm.deployments.c.id)
+            )
+            if state is not None:
+                count = count.where(orm.steps.c.state == state)
+            return count.scalar_subquery()
+
+        stmt = select(
+            model.Deployment,
+            step_count(),
+            step_count(model.SUCCESS_STEP_STATE),
+            step_count(model.FAILURE_STEP_STATE),
+        ).order_by(model.Deployment.id.desc())
+        if before_id is not None:
+            stmt = stmt.where(model.Deployment.id < before_id)
+        if service_id is not None:
+            stmt = stmt.where(model.Deployment.service_id == service_id)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        result = await self.session.execute(stmt)
+        return [
+            (deployment, model.StepCounts(total=total, succeeded=succeeded, failed=failed))
+            for deployment, total, succeeded, failed in result
+        ]
+
 
 class InMemoryDeploymentRepository(AbstractDeploymentRepository):
     def __init__(self, step_repository=None) -> None:
@@ -549,6 +594,23 @@ class InMemoryDeploymentRepository(AbstractDeploymentRepository):
         if not successful:
             return None
         return max(successful, key=model.Deployment.plan_rank).id
+
+    async def list_with_step_counts(self, *, limit=None, before_id=None, service_id=None):
+        deployments = await self.list(limit=limit, before_id=before_id, service_id=service_id)
+        states: dict[int, list[str | None]] = {}
+        if self.step_repository is not None:
+            for step in await self.step_repository.list():
+                states.setdefault(step.deployment_id, []).append(step.state)
+        page = []
+        for deployment in deployments:
+            found = states.get(deployment.id, [])
+            counts = model.StepCounts(
+                total=len(found),
+                succeeded=found.count(model.SUCCESS_STEP_STATE),
+                failed=found.count(model.FAILURE_STEP_STATE),
+            )
+            page.append((deployment, counts))
+        return page
 
     async def list(self, *, limit=None, before_id=None, service_id=None, unfinished_only=False):
         deployments = [

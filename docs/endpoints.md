@@ -363,10 +363,28 @@ this is cursor traversal, not a database snapshot.
     "origin": "github",
     "user": "username",
     "started": "2024-01-01T12:00:00Z",
-    "finished": "2024-01-01T12:05:00Z"
+    "finished": "2024-01-01T12:05:00Z",
+    "result": "succeeded"
   }
 ]
 ```
+
+`result` is the outcome of each row. The page query itself counts the steps of its rows
+(index-backed subqueries), so page and results come from one statement and one snapshot,
+with no query per deployment:
+- `failed`: a step failed. This wins also while the deployment still runs; an orphaned
+  deployment is finished with a failure step and is therefore `failed`.
+- `running`: not finished and no step failed.
+- `succeeded`: finished, at least one step, every step `success` (the same rule that picks
+  the plan of the next deployment).
+- `incomplete`: finished without a failed step but not successful, for example without any
+  step or with a step whose state is missing.
+
+WebSocket `deployment` events carry no `result`. When a finish event closes a history row the
+web UI knew as running, it reloads that row (`limit=1`, `before_id` just above its id);
+until then, or if the reload fails, the row shows "Finished" unless its result is already
+known (a reported `failed` or a failed step from a live event); it never guesses success. A known `failed` result, or the
+result of a finish, is kept when a later event carries none.
 
 The web UI keeps newer websocket updates and deletions when an older in-flight list
 response arrives. Logging out also invalidates pending list responses.

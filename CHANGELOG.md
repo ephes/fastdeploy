@@ -32,6 +32,14 @@ Upgrading an installation from `0378583` (installed before every change below ex
   deployment. API consumers must page with descending `before_id` until a short or empty page.
 
 ### Added
+- `GET /deployments/` returns `result` per row: `running`, `succeeded`, `failed` or
+  `incomplete`, counted in the page query itself (one statement, no query per deployment;
+  rule: `model.deployment_result`; a failed step wins also while running). The web interface shows it in a new "Result" column
+  of the history list; list and deployment page share one badge helper, so they agree. When a
+  WebSocket finish event closes a row the list knew as running, the row is reloaded; until then
+  (or if that fails) it shows "Finished" unless its result is already known. The deployment page
+  now says "Incomplete" instead of "Finished" for a finished deployment whose complete step
+  list has no failure but is not all successful (for example no steps at all).
 - `commands.py checkpasswordhashes` lists the ids of users whose stored password hash FastDeploy
   cannot use (no names or hashes), and `commands.py setpassword --user-id <id>` gives such a user
   a new password, asked for on the terminal without echo. The upgrade guide uses both.

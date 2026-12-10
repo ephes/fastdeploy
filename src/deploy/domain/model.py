@@ -5,11 +5,45 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from typing import Literal
 
 from . import events as events_module
 
 OPEN_STEP_STATES = ("pending", "running")
 SUCCESS_STEP_STATE = "success"
+FAILURE_STEP_STATE = "failure"
+
+DeploymentResult = Literal["running", "succeeded", "failed", "incomplete"]
+
+
+@dataclass(frozen=True)
+class StepCounts:
+    """How many steps a deployment has, and how many of them succeeded or failed."""
+
+    total: int = 0
+    succeeded: int = 0
+    failed: int = 0
+
+
+def deployment_result(finished: bool, counts: StepCounts) -> DeploymentResult:
+    """
+    The outcome of a deployment as the history shows it.
+
+    - ``failed``: a step failed. This wins even while the deployment runs, and an
+      orphaned deployment gets a failure step when it is finished as failed.
+    - ``running``: not finished and no step failed.
+    - ``succeeded``: finished, at least one step, and every step succeeded
+      (``Deployment.succeeded_with``, the rule for plan sources).
+    - ``incomplete``: finished without a failure but not successful, for example
+      without any step or with a step whose state is missing (a legacy NULL).
+    """
+    if counts.failed:
+        return "failed"
+    if not finished:
+        return "running"
+    if counts.total and counts.succeeded == counts.total:
+        return "succeeded"
+    return "incomplete"
 
 
 @dataclass(frozen=True)
@@ -402,6 +436,16 @@ class Deployment(EventsMixin):
         """
         states = [step.state for step in steps]
         return self.finished is not None and bool(states) and all(state == SUCCESS_STEP_STATE for state in states)
+
+    def result_with(self, steps: Iterable[Step]) -> DeploymentResult:
+        """The history outcome of this deployment with the given steps (see ``deployment_result``)."""
+        states = [step.state for step in steps]
+        counts = StepCounts(
+            total=len(states),
+            succeeded=states.count(SUCCESS_STEP_STATE),
+            failed=states.count(FAILURE_STEP_STATE),
+        )
+        return deployment_result(self.finished is not None, counts)
 
     def plan_rank(self) -> tuple[bool, datetime | None, int]:
         """

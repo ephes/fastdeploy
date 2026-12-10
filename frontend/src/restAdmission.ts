@@ -1,4 +1,5 @@
-import { Deployment, ServiceById, Step } from './typings';
+import { Deployment, DeploymentResult, ServiceById, Step } from './typings';
+import { DEPLOYMENT_RESULTS } from './deploymentResult';
 import { isId as id, isOptionalDeleted, isOptionalWireDate as date, isRecord as record, isStepState, isWireDate, wireDateToDate } from './wireValues';
 
 function invalid(): never {
@@ -106,15 +107,24 @@ export function serviceNamesSnapshot(value: unknown): string[] {
   return [...value];
 }
 
+/** An optional history result that fits the row: only `failed` may stand beside either finish state. */
+function isOptionalResult(result: unknown, finished: unknown): result is DeploymentResult | undefined {
+  if (result === undefined) return true;
+  if (!DEPLOYMENT_RESULTS.includes(result as DeploymentResult)) return false;
+  return result === 'failed' || (result === 'running') === (finished === null);
+}
+
 export function deploymentSnapshot(value: unknown, serviceId?: number): Deployment {
   if (!record(value) || ('type' in value && value.type !== 'deployment') ||
       !id(value.id) || !id(value.service_id) ||
       (serviceId !== undefined && value.service_id !== serviceId) ||
       typeof value.origin !== 'string' || typeof value.user !== 'string' ||
-      !isWireDate(value.started) || !date(value.finished) || !isOptionalDeleted(value.deleted)) return invalid();
+      !isWireDate(value.started) || !date(value.finished) || !isOptionalDeleted(value.deleted) ||
+      !isOptionalResult(value.result, value.finished)) return invalid();
   return {
     id: value.id, serviceId: value.service_id, origin: value.origin, user: value.user,
     started: wireDateToDate(value.started), finished: value.finished === null ? null : wireDateToDate(value.finished),
+    ...(value.result !== undefined ? { result: value.result } : {}),
     ...(value.type === 'deployment' ? { type: 'deployment' as const } : {}),
     ...(typeof value.deleted === 'boolean' ? { deleted: value.deleted } : {}),
   };

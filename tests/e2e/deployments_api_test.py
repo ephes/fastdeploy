@@ -36,8 +36,62 @@ async def test_get_deployments_happy(app, deployment_in_db, valid_access_token_i
 
     assert response.status_code == 200
     result = response.json()
+    assert result[0].pop("result") in ("running", "succeeded", "failed", "incomplete")
     deployment_from_api = model.Deployment(**result[0])
     assert deployment_from_api == deployment_in_db
+
+
+@pytest.mark.db("in_memory")
+async def test_get_deployments_reports_each_result(app, uow, service_in_db, valid_access_token_in_db):
+    now = datetime.now(timezone.utc)
+    long_ago = now - timedelta(minutes=10)
+    rows = {
+        "succeeded": (now, True, ("success", "success")),
+        "failed": (now, True, ("success", "failure")),
+        "incomplete": (now, True, ()),
+        "running": (now, False, ("success", "running")),
+        "failing while running": (now, False, ("failure", "running")),
+        "orphaned": (long_ago, False, ("success",)),
+    }
+    ids = {}
+    async with uow:
+        for label, (started, finished, states) in rows.items():
+            deployment = model.Deployment(
+                service_id=service_in_db.id,
+                origin="frontend",
+                user="asdf",
+                started=started,
+                finished=started if finished else None,
+            )
+            await uow.deployments.add(deployment)
+            await uow.commit()
+            ids[label] = deployment.id
+            for index, state in enumerate(states):
+                await uow.steps.add(
+                    model.Step(name=f"step {index}", deployment_id=deployment.id, state=state, started=started)
+                )
+            await uow.commit()
+
+    counts = AsyncMock(wraps=uow.deployments.list_with_step_counts)
+    with patch.object(uow.deployments, "list_with_step_counts", counts):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get(
+                app.url_path_for("get_deployments"),
+                headers={"authorization": f"Bearer {valid_access_token_in_db}"},
+            )
+
+    assert response.status_code == 200
+    results = {row["id"]: row["result"] for row in response.json()}
+    assert {label: results[deployment_id] for label, deployment_id in ids.items()} == {
+        "succeeded": "succeeded",
+        "failed": "failed",
+        "incomplete": "incomplete",
+        "running": "running",
+        "failing while running": "failed",
+        "orphaned": "failed",  # finished as failed by the reconciliation before the page is read
+    }
+    # One read for the whole page, not one per deployment.
+    counts.assert_awaited_once()
 
 
 @pytest.mark.db("in_memory")

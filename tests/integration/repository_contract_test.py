@@ -4,7 +4,7 @@ import pytest
 
 from deploy import views
 from deploy.domain import model
-from tests.historical_plan_cases import CASES, choose
+from tests.historical_plan_cases import CASES, choose, results
 
 pytestmark = pytest.mark.asyncio
 
@@ -145,6 +145,14 @@ async def test_success_rule_matches_domain_predicate(uow, database_type, case):
     """PostgreSQL agrees with the domain predicate (in-memory and SQLite: tests/unit/historical_plan_test.py)."""
     repository, domain = await choose(uow, case, sql=database_type == "database_url")
     assert repository == domain == case.expected
+
+
+@pytest.mark.parametrize("database_type", ["database_url"])
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
+async def test_history_result_matches_domain_rule(uow, database_type, case):
+    """PostgreSQL step counts agree with the domain result (in-memory and SQLite: historical_plan_test.py)."""
+    repository, domain = await results(uow, case, sql=True)
+    assert repository == domain
 
 
 @pytest.mark.parametrize("database_type", ["database_url", "in_memory"])

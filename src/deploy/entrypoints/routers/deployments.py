@@ -22,8 +22,8 @@ from ..dependencies import (
 from ..helper_models import (
     POSTGRES_INTEGER_MAX,
     Bus,
-    Deployment,
     DeploymentWithDetailsUrl,
+    DeploymentWithResult,
     DeploymentWithSteps,
 )
 
@@ -49,13 +49,15 @@ async def get_deployments(
     limit: int = Query(50, ge=1, le=200),
     before_id: int | None = Query(None, ge=1, le=POSTGRES_INTEGER_MAX),
     service_id: int | None = Query(None, ge=1, le=POSTGRES_INTEGER_MAX),
-) -> list[Deployment]:
+) -> list[DeploymentWithResult]:
     """
     Get a bounded deployment history page, ordered by descending id.
+
+    Each row carries ``result``: ``running``, ``succeeded``, ``failed`` or ``incomplete``.
     """
     await reconcile_orphaned_deployments(bus)
-    deployments = await views.get_all_deployments(bus.uow, limit=limit, before_id=before_id, service_id=service_id)
-    return [Deployment(**d.model_dump()) for d in deployments]
+    page = await views.get_all_deployments(bus.uow, limit=limit, before_id=before_id, service_id=service_id)
+    return [DeploymentWithResult(**deployment.model_dump(), result=result) for deployment, result in page]
 
 
 @router.get("/{deployment_id}")

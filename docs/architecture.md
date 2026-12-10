@@ -456,7 +456,9 @@ state. Pages have at most 50 unique positive safe integer ids in strictly descen
 order below `before_id`, and every row must belong to `service_id` when requested.
 Origin/user are strings, start is a valid ISO timestamp, finish is null or a valid
 ISO timestamp, and optional deletion flags must be boolean (history rows cannot be
-deleted). Only declared fields are projected. Invalid responses keep last-good
+deleted). An optional `result` must be one of `running`, `succeeded`, `failed` or
+`incomplete` and fit the row (`running` only unfinished, `succeeded` and `incomplete`
+only finished). Only declared fields are projected. Invalid responses keep last-good
 rows/cursor and expose an explicit retry; valid pages preserve intervening events.
 Start responses use the same decoder and must match the service identity captured
 before the launch request. Invalid success responses are ambiguous outcomes:

@@ -4,8 +4,11 @@ import { computed, watch } from 'vue';
 
 import { useDeployments } from '../stores/deployment';
 import { useServices } from '../stores/service';
+import { useSteps } from '../stores/step';
 import { formatDateTime, formatDuration, formatRelative } from '../format';
+import { deploymentResult, resultBadge } from '../deploymentResult';
 import { useNow } from '../useNow';
+import type { Deployment } from '../typings';
 
 const deploymentStore = useDeployments();
 const serviceStore = useServices();
@@ -18,6 +21,15 @@ const serviceId = computed(() => {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 });
 watch(serviceId, (id) => deploymentStore.fetchDeployments(id), { immediate: true });
+const stepStore = useSteps();
+/** Steps cannot change a final result; only rows without one look at live steps. */
+const isFinal = (deployment: Deployment) => deployment.result === 'failed' || (!!deployment.finished && !!deployment.result);
+/** Same rule as the deployment page: a failed step known from a live event wins at once. */
+const badges = computed(() => new Map(deploymentStore.historyDeployments.map((deployment: Deployment) => [
+  deployment.id,
+  resultBadge(deploymentResult(!!deployment.finished, deployment.result,
+    isFinal(deployment) ? [] : Object.values(stepStore.stepsByDeployment[deployment.id] ?? {}))),
+])));
 </script>
 
 <template>
@@ -35,6 +47,7 @@ watch(serviceId, (id) => deploymentStore.fetchDeployments(id), { immediate: true
       <table class="data-table history" role="table">
         <thead role="rowgroup"><tr role="row">
           <th role="columnheader">Deployment</th>
+          <th role="columnheader">Result</th>
           <th role="columnheader">Service</th>
           <th role="columnheader">Started</th>
           <th role="columnheader">Took</th>
@@ -44,7 +57,9 @@ watch(serviceId, (id) => deploymentStore.fetchDeployments(id), { immediate: true
         <tbody role="rowgroup"><tr v-for="deployment of deploymentStore.historyDeployments" :key="deployment.id" role="row">
           <td class="id" role="cell">
             <span class="num">#{{ deployment.id }}</span>
-            <span v-if="!deployment.finished" class="badge running">Running</span>
+          </td>
+          <td class="result" role="cell">
+            <span class="badge" :class="badges.get(deployment.id)?.name">{{ badges.get(deployment.id)?.label }}</span>
           </td>
           <td class="service" role="cell">{{ serviceStore.services[deployment.serviceId]?.name ?? `service ${deployment.serviceId}` }}</td>
           <td class="started" role="cell" :title="formatDateTime(deployment.started)">{{ formatRelative(deployment.started, now) }}</td>
@@ -76,7 +91,7 @@ watch(serviceId, (id) => deploymentStore.fetchDeployments(id), { immediate: true
 <style scoped>
 .empty { padding: 1.5rem 1rem; }
 .id { white-space: nowrap; font-weight: 600; }
-.id .badge { margin-left: 0.6rem; }
+.result { white-space: nowrap; }
 .service { font-weight: 600; overflow-wrap: anywhere; }
 .started, .took { white-space: nowrap; }
 .by { overflow-wrap: anywhere; }
@@ -101,7 +116,8 @@ watch(serviceId, (id) => deploymentStore.fetchDeployments(id), { immediate: true
     grid-template-areas:
       "service id"
       "started took"
-      "by link";
+      "by result"
+      ". link";
     align-items: baseline;
     gap: 0.2rem 1rem;
     padding: 0.8rem 1rem;
@@ -112,7 +128,7 @@ watch(serviceId, (id) => deploymentStore.fetchDeployments(id), { immediate: true
   .history tbody tr:hover > td { background: none; }
   .service { grid-area: service; font-size: 1rem; }
   .id { grid-area: id; text-align: right; font-weight: 500; color: var(--muted); }
-  .id .badge { margin: 0 0 0 0.4rem; }
+  .result { grid-area: result; text-align: right; }
   .started { grid-area: started; color: var(--muted); }
   .took { grid-area: took; text-align: right; color: var(--muted); }
   .by { grid-area: by; font-size: 0.875rem; }

@@ -20,6 +20,15 @@ export class DeploymentServiceChangedError extends Error {
 }
 
 /**
+ * Whether `known`'s result still holds for another copy `next` of the same deployment, whatever
+ * their order: `failed` always (a failed step is never removed), and any result of a finished
+ * deployment for a finished copy (a finish is terminal).
+ */
+function keepsResult(known: Deployment, next: Deployment): boolean {
+  return known.result === 'failed' || (!!known.result && !!known.finished && !!next.finished);
+}
+
+/**
  * This store can be used to start deployments and holds information
  * about deployments.
  */
@@ -127,6 +136,18 @@ export const useDeployments = defineStore("deployments", {
       if (!finish) return deployment;
       useSteps().finishDeployment(deployment.id);
       return finish;
+    },
+    /** `next` (an event or REST row) with the cached row's result where that result still holds. */
+    withLastingResult(next: Deployment): Deployment {
+      const known = this.deployments[next.id];
+      return known && known.result !== next.result && keepsResult(known, next) ? { ...next, result: known.result } : next;
+    },
+    /** Give a cached row the lasting result of a REST row that lost to an event (`withLastingResult` reversed). */
+    adoptResult(row: Deployment) {
+      const cached = this.deployments[row.id];
+      if (cached && cached.result !== row.result && keepsResult(row, cached)) {
+        this.deployments[row.id] = { ...cached, result: row.result };
+      }
     },
     /** All pinned ids at once, so pruning checks membership without rescanning history. */
     pinnedIds(): Set<number> {
@@ -273,11 +294,12 @@ export const useDeployments = defineStore("deployments", {
         if (!isCurrentSession() || this.recordRequests.get(id) !== request) return !!known;
         if (!row || row.id !== id) return !!known;
         if (!changed.has(id) && !(known?.finished && !row.finished)) {
-          const deployment = this.withRetiredFinish(row);
+          const deployment = this.withLastingResult(this.withRetiredFinish(row));
           this.deployments[id] = deployment;
           if (deployment.finished) useSteps().finishDeployment(id);
           this.pruneHistory();
         }
+        this.adoptResult(row);
         return !!this.deployments[id];
       } finally {
         if (this.recordRequests.get(id) === request) this.recordRequests.delete(id);
@@ -374,9 +396,10 @@ export const useDeployments = defineStore("deployments", {
           // Neither a stale page row nor a refused event may reopen a finished deployment.
           const deployment = changed.has(page.id) ? page : this.withRetiredFinish(page);
           if (!changed.has(deployment.id) && !(this.deployments[deployment.id]?.finished && !deployment.finished)) {
-            this.deployments[deployment.id] = deployment;
+            this.deployments[deployment.id] = this.withLastingResult(deployment);
             if (deployment.finished) useSteps().finishDeployment(deployment.id);
           }
+          this.adoptResult(page);
           if (this.deployments[deployment.id]) historyIds.add(deployment.id);
         }
         this.historyIds = [...historyIds];
@@ -433,12 +456,19 @@ export const useDeployments = defineStore("deployments", {
           delete this.deployments[deployment.id];
           this.historyIds = this.historyIds.filter((id) => id !== deployment.id);
         } else {
-          const admitted = this.withRetiredFinish(deployment);
+          const known = this.deployments[deployment.id];
+          const wasRunning = known?.finished === null;
+          // A delayed start or a (repeated) finish event keeps a result that still holds.
+          const admitted = this.withLastingResult(this.withRetiredFinish(deployment));
           this.deployments[deployment.id] = admitted;
           if ((this.historyServiceId === undefined || deployment.serviceId === this.historyServiceId)
               && (this.historyBeforeId === null || deployment.id > this.historyBeforeId)
               && !this.historyIds.includes(deployment.id)) {
             this.historyIds.push(deployment.id);
+          }
+          // Events carry no result: reload a history row this event finished; it shows "Finished" until then.
+          if (wasRunning && admitted.finished && this.historyIds.includes(deployment.id)) {
+            void this.fetchDeployment(deployment.id).catch(() => undefined);
           }
         }
         this.pruneHistory();

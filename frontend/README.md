@@ -46,6 +46,24 @@ received meanwhile win over the loaded row; it is not added to the history list.
 deployment the server does not know shows "Deployment not found in loaded history.", a
 failed request "Could not load this deployment's details."
 
+## Deployment results
+
+The history list has a "Result" column. Its badge and the badge of the deployment page
+come from one helper (`src/deploymentResult.ts`) that applies the backend rule
+(`model.deployment_result`): **Failed** as soon as a step failed (also while running),
+**Running** while unfinished, **Succeeded** when finished with only successful steps,
+**Incomplete** when finished otherwise, and **Finished** as the fallback for a finished
+deployment whose result is not known (yet), never a guessed success. The list uses the
+`result` of `GET /deployments/` and, for rows without a lasting result, failed steps
+reported by live events; the deployment page also uses its own step inventory, which counts
+only when loaded completely after the deployment had finished.
+
+WebSocket events carry no result. When a finish event closes a row of the history list that
+the store knew as running, that row is reloaded once through the history endpoint (the same
+one-row request as for a bookmarked page). A lasting result (`failed`, or any result of a
+finished deployment) is kept whatever copy of the row arrives later: a delayed start, a
+repeated finish or an older REST response.
+
 ## Login and detail pages
 
 The login session belongs to the configured API base and WebSocket URL. Changing

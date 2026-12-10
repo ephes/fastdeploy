@@ -162,11 +162,17 @@ async def get_all_deployments(
     limit: int = 50,
     before_id: int | None = None,
     service_id: int | None = None,
-) -> list[model.Deployment]:
-    """Get a bounded history page, newest id first."""
+) -> list[tuple[model.Deployment, model.DeploymentResult]]:
+    """
+    Get a bounded history page, newest id first, with each deployment's result.
+
+    The page and its step counts come from one read (one snapshot), not one query per deployment.
+    """
     async with uow:
-        deployments = await uow.deployments.list(limit=limit, before_id=before_id, service_id=service_id)
-    return deployments
+        page = await uow.deployments.list_with_step_counts(limit=limit, before_id=before_id, service_id=service_id)
+    return [
+        (deployment, model.deployment_result(deployment.finished is not None, counts)) for deployment, counts in page
+    ]
 
 
 class DeploymentNotFound(Exception):

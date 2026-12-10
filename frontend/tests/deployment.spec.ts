@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import ServiceList from "../src/components/ServiceList.vue";
 import { initPinia, createEvent } from "./conftest";
 import { createWebsocketClient } from "../src/websocket";
@@ -214,7 +214,10 @@ describe("Deployment list hydration", () => {
   it.each(["finish", "delete", "new"])("preserves a %s event during a list fetch", async (kind) => {
     const store = useDeployments();
     let respond!: (value: any) => void;
-    store.client = { get: () => new Promise((resolve) => (respond = resolve)) } as any;
+    // The finish reloads the row (limit=1) once; that answer is empty here.
+    const get = (url: string) => url.startsWith("deployments/?limit=1&")
+      ? Promise.resolve([]) : new Promise((resolve) => (respond = resolve));
+    store.client = { get } as any;
     if (kind !== "new") store.onMessage(deployment as any);
     const fetching = store.fetchDeployments();
     const newer = pythonToJavascript({
@@ -225,6 +228,7 @@ describe("Deployment list hydration", () => {
     store.onMessage(newer as any);
     respond([apiDeployment]);
     await fetching;
+    await flushPromises();
     if (kind === "delete") {
       expect(store.deployments[1]).toBeUndefined();
     } else {

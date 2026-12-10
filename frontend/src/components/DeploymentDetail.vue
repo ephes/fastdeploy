@@ -6,6 +6,7 @@ import { useSteps } from '../stores/step';
 import { useServices } from '../stores/service';
 import { rememberSession } from '../stores/session';
 import { formatDateTime, formatDuration } from '../format';
+import { deploymentResult, resultBadge } from '../deploymentResult';
 import { useNow } from '../useNow';
 import Step from './Step.vue';
 
@@ -18,15 +19,12 @@ const serviceStore = useServices();
 const now = useNow(1000);
 const steps = computed(() => stepsStore.getStepsByDeployment(deploymentId.value));
 const stepsVisible = computed(() => stepsStore.inventoryComplete[deploymentId.value] || (!loading.value && !error.value));
-/** Overall state as far as the loaded deployment and its steps tell. */
+/** Overall state as far as the loaded deployment and its steps tell; the history list uses the same rule. */
 const state = computed(() => {
   if (!deployment.value) return null;
-  if (steps.value.some(step => step.state === 'failure')) return { name: 'failure', label: 'Failed' };
-  if (!deployment.value.finished) return { name: 'running', label: 'Running' };
   // Only an inventory this page loaded after the deployment had finished vouches for all steps.
-  if (verifiedDeploymentId.value === deploymentId.value && !loading.value && !error.value
-      && steps.value.length && steps.value.every(step => step.state === 'success')) return { name: 'success', label: 'Succeeded' };
-  return { name: 'finished', label: 'Finished' };
+  const complete = verifiedDeploymentId.value === deploymentId.value && !loading.value && !error.value;
+  return resultBadge(deploymentResult(!!deployment.value.finished, deployment.value.result, steps.value, complete));
 });
 const finishedSteps = computed(() => steps.value.filter(step => step.finished).length);
 /** The deployment whose steps were loaded completely after it had finished. */

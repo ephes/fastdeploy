@@ -10,7 +10,7 @@ from deploy.adapters import orm
 from deploy.domain import commands, model
 from deploy.service_layer import handlers
 from deploy.service_layer.unit_of_work import SqlAlchemyUnitOfWork
-from tests.historical_plan_cases import CASES, choose
+from tests.historical_plan_cases import CASES, choose, results
 
 
 @pytest.fixture
@@ -107,3 +107,35 @@ async def test_success_rule_case_table(request, backend, case):
     uow = request.getfixturevalue("sqlite_plan_uow" if backend == "sqlite" else "in_memory_uow")
     repository, domain = await choose(uow, case, sql=backend == "sqlite")
     assert repository == domain == case.expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["sqlite", "in_memory"])
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
+async def test_history_result_case_table(request, backend, case):
+    uow = request.getfixturevalue("sqlite_plan_uow" if backend == "sqlite" else "in_memory_uow")
+    repository, domain = await results(uow, case, sql=backend == "sqlite")
+    assert repository == domain
+
+
+@pytest.mark.parametrize(
+    ("finished", "states", "expected"),
+    [
+        (False, (), "running"),
+        (False, ("success", "running"), "running"),
+        (False, ("success", "failure"), "failed"),
+        (True, ("success", "failure"), "failed"),
+        (True, ("failure",), "failed"),  # an orphan is finished with a failure step
+        (True, ("success", "success"), "succeeded"),
+        (True, (), "incomplete"),
+        (True, ("success", None), "incomplete"),
+        (True, ("success", "pending"), "incomplete"),
+    ],
+)
+def test_history_result_rule(finished, states, expected):
+    now = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    deployment = model.Deployment(
+        service_id=1, origin="test", user="test", started=now, finished=now if finished else None
+    )
+    steps = [model.Step(name=f"step {index}", state=state) for index, state in enumerate(states)]
+    assert deployment.result_with(steps) == expected

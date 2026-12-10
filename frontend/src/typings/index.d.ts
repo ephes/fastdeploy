@@ -43,6 +43,8 @@ type ServiceById = {
   [id: number]: ServiceWithId;
 }
 
+type DeploymentResult = "running" | "succeeded" | "failed" | "incomplete";
+
 type Deployment = Message & {
   id: number;
   serviceId: number;
@@ -50,6 +52,8 @@ type Deployment = Message & {
   user: string;
   started: Date;
   finished: Date | null;
+  /** Reported by the history endpoint only; WebSocket events carry none. */
+  result?: DeploymentResult;
   deleted?: boolean;
 };
 

@@ -41,7 +41,8 @@ it.each([
   [[row(2, 'success'), row(1, 'success')], new Date(60_000), 'Succeeded'],
   [[row(2, 'failure'), row(1, 'success')], new Date(60_000), 'Failed'],
   [[row(2, 'running'), row(1, 'success')], null, 'Running'],
-  [[], new Date(60_000), 'Finished'],
+  [[], new Date(60_000), 'Incomplete'],
+  [[row(2, 'pending'), row(1, 'success')], new Date(60_000), 'Incomplete'],
 ])('derives the state badge from a complete inventory', async (rows, finished, label) => {
   const { wrapper } = await open(vi.fn().mockResolvedValue(rows), finished);
   await flushPromises();
@@ -63,4 +64,12 @@ it('waits for a post-finish inventory before reporting success', async () => {
   await flushPromises();
   expect(wrapper.get('.state').text()).toBe('Succeeded');
   wrapper.unmount();
+});
+
+it('shows the result the history reported for the row while its steps load, like the list', async () => {
+  const { wrapper } = await open(vi.fn().mockReturnValue(new Promise(() => undefined)));
+  expect(wrapper.get('.state').text()).toBe('Finished');
+  useDeployments().deployments[1].result = 'succeeded';
+  await flushPromises();
+  expect(wrapper.get('.state').text()).toBe('Succeeded');
 });

@@ -5,7 +5,7 @@ from fastapi import Depends
 from pydantic import BaseModel, Field, field_validator
 
 from ..bootstrap import get_bus
-from ..domain.model import MAX_STEP_NAME_LENGTH, admitted_step_start
+from ..domain.model import MAX_STEP_NAME_LENGTH, DeploymentResult, admitted_step_start
 from ..service_layer.messagebus import MessageBus
 
 POSTGRES_INTEGER_MAX = 2**31 - 1
@@ -55,6 +55,12 @@ class Deployment(BaseModel):
     started: datetime | None
     finished: datetime | None
     context: dict
+
+
+class DeploymentWithResult(Deployment):
+    """A history row: ``result`` is the outcome by ``model.deployment_result``."""
+
+    result: DeploymentResult
 
 
 class DeploymentWithSteps(Deployment):

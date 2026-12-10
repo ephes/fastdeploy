@@ -39,8 +39,13 @@ async def test_history_pages_are_bounded_ordered_and_filtered(app, uow, service_
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers = {"authorization": f"Bearer {valid_access_token_in_db}"}
+            statements.clear()
             first = (await client.get("/deployments/", headers=headers)).json()
             assert [d["id"] for d in first] == list(reversed(ids))[:50]
+            # The page and the step counts of all its rows are one statement (one snapshot).
+            page_reads = [stmt for stmt in statements if "ORDER BY deployment.id DESC" in stmt]
+            assert len(page_reads) == 1 and "FROM step" in page_reads[0]
+            assert {d["result"] for d in first} == {"incomplete"}
             maximum_page = await client.get("/deployments/", params={"limit": 200}, headers=headers)
             assert len(maximum_page.json()) == 113
             # A new deployment between pages must not shift the cursor traversal.
