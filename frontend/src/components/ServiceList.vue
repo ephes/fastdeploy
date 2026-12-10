@@ -26,6 +26,14 @@ onBeforeUnmount(() => { viewActive = false; });
 const pendingStarts = reactive<Record<number, boolean>>({});
 const startErrors = reactive<Record<number, string>>({});
 const startSelectionError = ref('');
+const hiddenActionCount = computed(() => {
+  const services = serviceStore.getServices;
+  if (visibleServices.value.length === services.length) return 0;
+  const visibleIds = new Set(visibleServices.value.map(service => service.id));
+  return services.filter(({ id }) => !visibleIds.has(id) && (
+    pendingStarts[id] || startErrors[id] || serviceStore.pendingDeletes.has(id) || serviceStore.deleteErrors[id]
+  )).length;
+});
 
 // A conflict offers navigation only for the most recent launch and its service/session.
 interface SelectedStart {
@@ -173,6 +181,9 @@ async function startDeployment(id: number, serviceName: string) {
       <span class="muted" role="status">
         <template v-if="serviceStore.getServices.length">
           {{ visibleServices.length }} of {{ serviceStore.getServices.length }} services<span v-if="!visibleServices.length"> · No matching services.</span>
+          <span v-if="hiddenActionCount">
+            · Clear filter to see action status for {{ hiddenActionCount }} hidden {{ hiddenActionCount === 1 ? 'service' : 'services' }}.
+          </span>
         </template>
         <template v-else-if="!serviceStore.servicesLoading && !serviceStore.servicesError">No services yet.</template>
       </span>

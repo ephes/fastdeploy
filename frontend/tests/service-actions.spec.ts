@@ -50,6 +50,7 @@ it('keeps pending actions and their feedback on the filtered service across a re
   expect(issue).toHaveBeenCalledWith('second', 'frontend', 1, expect.any(Function));
 
   await filter.setValue('first');
+  expect(status.text()).toContain('action status for 1 hidden service');
   expect(action(wrapper, 'Deploy', 'first').attributes('disabled')).toBeUndefined();
   await wrapper.get('.service-filter button').trigger('click');
   expect(action(wrapper, 'Deploy', 'second').attributes('disabled')).toBeDefined();
@@ -58,9 +59,10 @@ it('keeps pending actions and their feedback on the filtered service across a re
   expect(wrapper.findAll('.list-service')).toHaveLength(0);
   token.resolve(null);
   await flushPromises();
+  expect(status.text()).toContain('action status for 1 hidden service');
 
   await wrapper.get('.service-filter button').trigger('click');
-  expect(status.text()).toContain('2 of 2');
+  expect(status.text()).toBe('2 of 2 services');
   expect(wrapper.findAll('.list-service .name').map(cell => cell.text())).toEqual(['first', 'second']);
   expect(wrapper.get('.list-service [role="alert"]').text()).toContain('second');
   store.services = {};

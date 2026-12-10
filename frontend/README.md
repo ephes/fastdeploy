@@ -146,7 +146,8 @@ deployment remains in the store without redirecting or retrying the launch.
 
 On the Services page, type part of a name in **Filter by service name** to narrow the list.
 Matching ignores case. Use **History**, **deploy** or **delete** on the matching row.
-**Clear filter** shows all loaded services again, including feedback for hidden rows.
+The match count indicates when a hidden service has a pending action or an error.
+Use **Clear filter** to see its status in the full list.
 
 The **sync** button on the Services page reads the service definitions again: new
 directories, edited definitions of registered services and removed ones. It is always
