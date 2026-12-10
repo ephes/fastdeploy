@@ -135,7 +135,8 @@ Deploy buttons run one launch request at a time per service and show contextual
 feedback for token, active-deployment and transport failures. If a launch is refused
 because a deployment is running, its row offers a link to that deployment when the
 server supplies a valid ID. An orphan backlog links to the service’s deployment
-history so you can reconcile it before retrying. Both links open on click.
+history so you can reconcile it before retrying. The link opens on click and
+clears when you start another launch, the service changes, or the session ends.
 Check history before
 retrying an uncertain start; the UI never retries launches automatically. Navigation
 requires a confirmed result belonging to the current login session and the

@@ -85,7 +85,7 @@ async function startDeployment(id: number, serviceName: string) {
         startErrors[id] = `Open deployment history to reconcile orphaned deployments, then retry starting ${serviceName}.`;
         start.link = { to: { name: 'deployment-list', query: { serviceId: id } }, label: `History of ${serviceName}` };
       } else if (detail?.code === undefined && isId(detail?.deployment_id)) {
-        startErrors[id] = `A deployment is already running for ${serviceName}.`;
+        startErrors[id] = `A deployment is already running for ${serviceName}. Check its history before retrying.`;
         start.link = { to: { name: 'deployment-detail', params: { id: detail.deployment_id } }, label: `Open deployment #${detail.deployment_id}` };
       } else {
         startErrors[id] = `The server refused to start ${serviceName}. Check its history before retrying.`;
