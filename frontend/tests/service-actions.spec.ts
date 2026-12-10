@@ -33,6 +33,19 @@ function setup() {
 beforeEach(() => { initPinia(); push.mockReset(); });
 afterEach(() => { window.confirm = originalConfirm; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it('matches the name filter case-insensitively, including context-dependent letters', async () => {
+  const { store, wrapper } = setup();
+  store.services = { ...store.services, 3: { id: 3, name: 'ΟΣ-api', data: {} } };
+  await flushPromises();
+  const filter = wrapper.get('input[type="search"]');
+  for (const query of ['σ', 'Σ', 'ος', 'SeCoNd']) {
+    await filter.setValue(query);
+    const expected = query === 'SeCoNd' ? ['second'] : ['ΟΣ-api'];
+    expect(wrapper.findAll('.list-service .name').map(cell => cell.text())).toEqual(expected);
+  }
+  wrapper.unmount();
+});
+
 it('keeps pending actions and their feedback on the filtered service across a reset', async () => {
   const { store, wrapper } = setup();
   const token = deferred<string | null>();

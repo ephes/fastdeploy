@@ -11,10 +11,12 @@ import ProgressCount from './ProgressCount.vue';
 
 const serviceStore = useServices();
 const nameFilter = ref('');
+// Lower then upper case folds context-dependent forms (final sigma) to one letter on both sides.
+const foldCase = (text: string) => text.toLowerCase().toUpperCase();
 const visibleServices = computed(() => {
-  const query = nameFilter.value.trim().toLowerCase();
+  const query = foldCase(nameFilter.value.trim());
   const services = serviceStore.getServices;
-  return query ? services.filter(service => service.name.toLowerCase().includes(query)) : services;
+  return query ? services.filter(service => foldCase(service.name).includes(query)) : services;
 });
 const deploymentStore = useDeployments();
 const router = useRouter();
