@@ -110,6 +110,9 @@ is identified explicitly. Older responses for the same deployment cannot overwri
 a newer fetch. Step hydration also preserves updates/deletions received by
 websocket while that request is pending; repeated hydration keeps each running
 step only once in scroll history.
+Under “Failed steps”, Tab to a step name and press Enter to focus it in the timeline.
+An unnamed step appears as “Step” followed by its ID. If it has output, press Tab again to read or scroll the output. Selecting a failure
+pauses automatic scrolling for that deployment.
 While a deployment runs, its page scrolls along with the steps. Uncheck "Follow the
 running step" (below the progress bar; Tab to it and press Space) to read an earlier
 step's output without being moved by later progress. Checking it again scrolls to the

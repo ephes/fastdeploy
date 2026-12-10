@@ -5,7 +5,7 @@ import { useDeployments } from '../stores/deployment';
 import { useSteps } from '../stores/step';
 import { useServices } from '../stores/service';
 import { rememberSession } from '../stores/session';
-import { formatDateTime, formatDuration } from '../format';
+import { formatDateTime, formatDuration, stepLabel } from '../format';
 import { deploymentResult, resultBadge } from '../deploymentResult';
 import { useNow } from '../useNow';
 import Step from './Step.vue';
@@ -26,6 +26,7 @@ const state = computed(() => {
   const complete = verifiedDeploymentId.value === deploymentId.value && !loading.value && !error.value;
   return resultBadge(deploymentResult(!!deployment.value.finished, deployment.value.result, steps.value, complete));
 });
+const failedSteps = computed(() => steps.value.filter(step => step.state === 'failure'));
 const finishedSteps = computed(() => steps.value.filter(step => step.finished).length);
 /** The deployment whose steps were loaded completely after it had finished. */
 const verifiedDeploymentId = ref<number | null>(null);
@@ -67,6 +68,11 @@ function scrollToStep(stepId: number | undefined, block: ScrollLogicalPosition =
   // scrollIntoView moves no focus; reduced motion jumps without animation.
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   element?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block });
+}
+function focusFailedStep(id: number) {
+  followRunningStep.value = false;
+  page.value?.querySelector<HTMLElement>(`#step-${id}`)?.focus({ preventScroll: true });
+  scrollToStep(id);
 }
 /** Resume at the scroll target, or bring the running step into view while there is none yet. */
 function followCurrentStep() {
@@ -169,13 +175,21 @@ onBeforeUnmount(() => {
           <input v-model="followRunningStep" type="checkbox" /> Follow the running step
         </label>
       </div>
+      <nav v-if="failedSteps.length" class="failures" aria-labelledby="failed-steps-title">
+        <h2 id="failed-steps-title">Failed steps</h2>
+        <ul>
+          <li v-for="step of failedSteps" :key="step.id">
+            <a :href="`#step-${step.id}`" @click.prevent="focusFailedStep(step.id)">{{ stepLabel(step) }}</a>
+          </li>
+        </ul>
+      </nav>
     </div>
     <transition-group
       v-if="stepsVisible"
       :key="deploymentId" name="list" tag="div" class="steps"
     >
       <div v-for="step of steps" :key="step.id" class="list-step">
-        <step :step="step" />
+        <step :step="step" :id="`step-${step.id}`" />
       </div>
     </transition-group>
   </div>
@@ -230,6 +244,9 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 0.4rem 1rem;
 }
+.failures { margin-top: 0.75rem; overflow-wrap: anywhere; }
+.failures h2 { font-size: 1rem; }
+.failures ul { margin: 0.25rem 0 0; padding-inline-start: 1.5rem; }
 .follow {
   display: inline-flex;
   align-items: center;
