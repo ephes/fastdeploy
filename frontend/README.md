@@ -144,6 +144,10 @@ view/route where the launch began. Leaving the view (including navigating away
 and back or changing its query) retires that navigation intent. A late confirmed
 deployment remains in the store without redirecting or retrying the launch.
 
+On the Services page, type part of a name in **Filter by service name** to narrow the list.
+Matching ignores case. Use **History**, **deploy** or **delete** on the matching row.
+**Clear filter** shows all loaded services again, including feedback for hidden rows.
+
 The **sync** button on the Services page reads the service definitions again: new
 directories, edited definitions of registered services and removed ones. It is always
 offered (disabled for non-administrators); names not registered yet are listed above it

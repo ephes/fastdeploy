@@ -33,6 +33,42 @@ function setup() {
 beforeEach(() => { initPinia(); push.mockReset(); });
 afterEach(() => { window.confirm = originalConfirm; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it('keeps pending actions and their feedback on the filtered service across a reset', async () => {
+  const { store, wrapper } = setup();
+  const token = deferred<string | null>();
+  const issue = vi.spyOn(store, 'fetchServiceToken').mockReturnValue(token.promise);
+  const remove = vi.spyOn(store, 'deleteService').mockResolvedValue(false);
+  window.confirm = vi.fn().mockReturnValue(true);
+  const filter = wrapper.get('input[type="search"]');
+  const status = wrapper.get('.service-filter [role="status"]');
+  await filter.setValue('EcO');
+  expect(wrapper.findAll('.list-service .name').map(cell => cell.text())).toEqual(['second']);
+  expect(status.text()).toContain('1 of 2');
+  await action(wrapper, 'Delete', 'second').trigger('click');
+  expect(remove).toHaveBeenCalledExactlyOnceWith(2);
+  await action(wrapper, 'Deploy', 'second').trigger('click');
+  expect(issue).toHaveBeenCalledWith('second', 'frontend', 1, expect.any(Function));
+
+  await filter.setValue('first');
+  expect(action(wrapper, 'Deploy', 'first').attributes('disabled')).toBeUndefined();
+  await wrapper.get('.service-filter button').trigger('click');
+  expect(action(wrapper, 'Deploy', 'second').attributes('disabled')).toBeDefined();
+  await filter.setValue('missing');
+  expect(status.text()).toContain('No matching services.');
+  expect(wrapper.findAll('.list-service')).toHaveLength(0);
+  token.resolve(null);
+  await flushPromises();
+
+  await wrapper.get('.service-filter button').trigger('click');
+  expect(status.text()).toContain('2 of 2');
+  expect(wrapper.findAll('.list-service .name').map(cell => cell.text())).toEqual(['first', 'second']);
+  expect(wrapper.get('.list-service [role="alert"]').text()).toContain('second');
+  store.services = {};
+  await flushPromises();
+  expect(status.text()).toBe('No services yet.');
+  wrapper.unmount();
+});
+
 it('confirms the named service/history, cancels without a request, and deletes only after success', async () => {
   const { store, wrapper } = setup();
   const response = deferred<any>();

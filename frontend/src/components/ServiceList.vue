@@ -10,6 +10,12 @@ import { isId } from '../wireValues';
 import ProgressCount from './ProgressCount.vue';
 
 const serviceStore = useServices();
+const nameFilter = ref('');
+const visibleServices = computed(() => {
+  const query = nameFilter.value.trim().toLowerCase();
+  const services = serviceStore.getServices;
+  return query ? services.filter(service => service.name.toLowerCase().includes(query)) : services;
+});
 const deploymentStore = useDeployments();
 const router = useRouter();
 const auth = useAuth();
@@ -160,6 +166,17 @@ async function startDeployment(id: number, serviceName: string) {
       </div>
       <p v-if="startSelectionError" role="alert">{{ startSelectionError }}</p>
     </div>
+    <div class="service-filter">
+      <label for="service-name-filter">Filter by service name</label>
+      <input id="service-name-filter" v-model="nameFilter" type="search">
+      <button type="button" @click="nameFilter = ''">Clear filter</button>
+      <span class="muted" role="status">
+        <template v-if="serviceStore.getServices.length">
+          {{ visibleServices.length }} of {{ serviceStore.getServices.length }} services<span v-if="!visibleServices.length"> · No matching services.</span>
+        </template>
+        <template v-else-if="!serviceStore.servicesLoading && !serviceStore.servicesError">No services yet.</template>
+      </span>
+    </div>
     <div class="panel">
       <table class="service-list data-table" role="table">
         <thead role="rowgroup"><tr class="head-row" role="row">
@@ -169,7 +186,7 @@ async function startDeployment(id: number, serviceName: string) {
           <th role="columnheader"><span class="sr-only">Deploy</span></th>
           <th role="columnheader"><span class="sr-only">Delete</span></th>
         </tr></thead>
-        <tbody role="rowgroup"><tr v-for="service of serviceStore.getServices" :key="service.id" class="list-service" role="row">
+        <tbody role="rowgroup"><tr v-for="service of visibleServices" :key="service.id" class="list-service" role="row">
           <td class="name" role="cell">{{ service.name }}</td>
           <td class="activity" role="cell">
             <progress-count :service="service"/>
@@ -199,9 +216,6 @@ async function startDeployment(id: number, serviceName: string) {
           </td>
         </tr></tbody>
       </table>
-      <p v-if="!serviceStore.getServices.length && !serviceStore.servicesLoading && !serviceStore.servicesError" class="empty muted">
-        No services yet.
-      </p>
     </div>
   </div>
 </template>
@@ -211,7 +225,7 @@ async function startDeployment(id: number, serviceName: string) {
 /* Keep the destructive choice away from the harmless one. */
 .sync-refusal .notice-actions { justify-content: space-between; }
 
-.empty { padding: 1.5rem 1rem; }
+.service-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
 
 .name {
   font-weight: 650;
