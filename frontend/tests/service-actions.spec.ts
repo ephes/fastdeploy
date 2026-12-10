@@ -1,6 +1,6 @@
 import type { ServiceWithId } from '../src/typings';
 import { vi } from 'vitest';
-import { mount, flushPromises } from '@vue/test-utils';
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import { createEvent, initPinia } from './conftest';
 import ServiceList from '../src/components/ServiceList.vue';
 import { useServices } from '../src/stores/service';
@@ -26,7 +26,7 @@ function action(wrapper: any, kind: 'Deploy' | 'Delete', name: string) {
 function setup() {
   const store = useServices();
   store.services = { 1: { id: 1, name: 'first', data: {} }, 2: { id: 2, name: 'second', data: {} } };
-  const wrapper = mount(ServiceList, { global: { stubs: { 'router-link': true, ProgressCount: true } } });
+  const wrapper = mount(ServiceList, { global: { stubs: { 'router-link': RouterLinkStub, ProgressCount: true } } });
   return { store, wrapper };
 }
 
@@ -238,6 +238,8 @@ it('directs refused starts with an orphan backlog to deployment history', async 
   await flushPromises();
 
   expect(wrapper.get('[role="alert"]').text()).toContain('Open deployment history to reconcile orphaned deployments');
+  const link = wrapper.get('[role="alert"]').getComponent(RouterLinkStub);
+  expect(link.props('to')).toEqual({ name: 'deployment-list', query: { serviceId: 1 } });
   expect(wrapper.text()).not.toContain('synthetic-private-detail');
   expect(push).not.toHaveBeenCalled();
   wrapper.unmount();
@@ -253,7 +255,68 @@ it('names a running deployment only when the refusal says so', async () => {
   await action(wrapper, 'Deploy', 'first').trigger('click');
   await flushPromises();
   expect(wrapper.get('[role="alert"]').text()).toContain('A deployment is already running for first');
+  const link = wrapper.get('[role="alert"]').getComponent(RouterLinkStub);
+  expect(link.props('to')).toEqual({ name: 'deployment-detail', params: { id: 9 } });
+  expect(link.text()).toContain('#9');
+  expect(push).not.toHaveBeenCalled();
   expect(wrapper.text()).not.toContain('synthetic-private-detail');
+  wrapper.unmount();
+});
+
+it.each([
+  {}, { deployment_id: 0 }, { deployment_id: -1 }, { deployment_id: 1.5 },
+  { deployment_id: '9' }, { deployment_id: Number.MAX_SAFE_INTEGER + 1 },
+  { code: 'unknown', deployment_id: 9 },
+])('keeps an unrecognized conflict generic (%j)', async detail => {
+  const { wrapper } = setup();
+  vi.spyOn(useDeployments(), 'startDeployment').mockRejectedValue({
+    response: { status: 409 }, body: { detail: { ...detail, message: 'foreign-message' } },
+  });
+  await action(wrapper, 'Deploy', 'first').trigger('click');
+  await flushPromises();
+
+  const alert = wrapper.get('[role="alert"]');
+  expect(alert.text()).toContain('The server refused to start first');
+  expect(alert.findComponent(RouterLinkStub).exists()).toBe(false);
+  expect(wrapper.html()).not.toContain('foreign-message');
+  expect(push).not.toHaveBeenCalled();
+  wrapper.unmount();
+});
+
+it.each(['retry', 'other launch', 'replace service', 'end session'])('retires the conflict link on %s', async change => {
+  const { store, wrapper } = setup();
+  const conflict = { response: { status: 409 }, body: { detail: { deployment_id: 9 } } };
+  const pending = deferred<null>();
+  vi.spyOn(useDeployments(), 'startDeployment').mockRejectedValueOnce(conflict).mockReturnValueOnce(pending.promise);
+  await action(wrapper, 'Deploy', 'first').trigger('click');
+  await flushPromises();
+  const links = () => wrapper.findAll('[role="alert"] a');
+  expect(links()).toHaveLength(1);
+
+  if (change === 'replace service') store.services[1] = { id: 1, name: 'replacement', data: {} };
+  else if (change === 'end session') {
+    useAuth().endSession();
+    store.services[1] = { id: 1, name: 'first', data: {} };
+  }
+  else await action(wrapper, 'Deploy', change === 'retry' ? 'first' : 'second').trigger('click');
+  await flushPromises();
+  expect(links()).toHaveLength(0);
+  wrapper.unmount();
+  pending.resolve(null);
+  await flushPromises();
+});
+
+it('discards a late conflict when the selected service disappears and its ID is reused', async () => {
+  const { store, wrapper } = setup();
+  const pending = deferred<never>();
+  vi.spyOn(useDeployments(), 'startDeployment').mockReturnValueOnce(pending.promise);
+  await action(wrapper, 'Deploy', 'first').trigger('click');
+  store.onMessage({ type: 'service', id: 1, deleted: true } as ServiceWithId);
+  store.services[1] = { id: 1, name: 'replacement', data: {} };
+  pending.reject({ response: { status: 409 }, body: { detail: { deployment_id: 9 } } });
+  await flushPromises();
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  expect(push).not.toHaveBeenCalled();
   wrapper.unmount();
 });
 

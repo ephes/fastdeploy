@@ -32,6 +32,7 @@ Upgrading an installation from `0378583` (installed before every change below ex
   deployment. API consumers must page with descending `before_id` until a short or empty page.
 
 ### Added
+- A refused deployment start links to the running deployment or, for an orphan backlog, to the affected service’s history.
 - Web interface: the deployment page of a running deployment has a "Follow the running step"
   checkbox (on by default). Unchecked, step progress no longer scrolls the page, so the output of
   an earlier step stays where you read it; checking it again scrolls to the current step (between two

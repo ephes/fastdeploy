@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watchEffect } from 'vue';
+import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import { useAuth } from '../stores/auth';
 import { useServices } from '../stores/service';
 import { DeploymentServiceChangedError, useDeployments } from '../stores/deployment';
 import { rememberSession } from '../stores/session';
+import { isId } from '../wireValues';
 import ProgressCount from './ProgressCount.vue';
 
 const serviceStore = useServices();
@@ -19,6 +20,22 @@ onBeforeUnmount(() => { viewActive = false; });
 const pendingStarts = reactive<Record<number, boolean>>({});
 const startErrors = reactive<Record<number, string>>({});
 const startSelectionError = ref('');
+
+// A conflict offers navigation only for the most recent launch and its service/session.
+interface SelectedStart {
+  id: number;
+  name: string;
+  isCurrentSession: () => boolean;
+  link?: { to: RouteLocationRaw; label: string };
+}
+const selectedStart = shallowRef<SelectedStart>();
+watchEffect(() => {
+  const start = selectedStart.value;
+  if (start && (!start.isCurrentSession() || serviceStore.services[start.id]?.name !== start.name)) {
+    selectedStart.value = undefined;
+    delete startErrors[start.id];
+  }
+}, { flush: 'sync' });
 
 async function deleteService(id: number, name: string) {
   if (serviceStore.pendingDeletes.has(id)) return;
@@ -42,6 +59,8 @@ async function startDeployment(id: number, serviceName: string) {
   startErrors[id] = '';
   startSelectionError.value = '';
   const isCurrentSession = rememberSession();
+  const start = reactive<SelectedStart>({ id, name: serviceName, isCurrentSession });
+  selectedStart.value = start;
   const launchRoute = router.currentRoute.value;
   const ownsView = () => viewActive && router.currentRoute.value === launchRoute && isCurrentSession();
   try {
@@ -61,11 +80,16 @@ async function startDeployment(id: number, serviceName: string) {
     } else if (error?.response?.status === 409) {
       // 409 covers a running deployment and an orphan backlog; without a readable reason say neither.
       const detail = error.body?.detail;
-      startErrors[id] = detail?.code === 'orphan_backlog'
-        ? `Open deployment history to reconcile orphaned deployments, then retry starting ${serviceName}.`
-        : Number.isInteger(detail?.deployment_id)
-          ? `A deployment is already running for ${serviceName}. Check its history before retrying.`
-          : `The server refused to start ${serviceName}. Check its history before retrying.`;
+      if (serviceStore.services[id]?.name !== serviceName) return;
+      if (detail?.code === 'orphan_backlog') {
+        startErrors[id] = `Open deployment history to reconcile orphaned deployments, then retry starting ${serviceName}.`;
+        start.link = { to: { name: 'deployment-list', query: { serviceId: id } }, label: `History of ${serviceName}` };
+      } else if (detail?.code === undefined && isId(detail?.deployment_id)) {
+        startErrors[id] = `A deployment is already running for ${serviceName}.`;
+        start.link = { to: { name: 'deployment-detail', params: { id: detail.deployment_id } }, label: `Open deployment #${detail.deployment_id}` };
+      } else {
+        startErrors[id] = `The server refused to start ${serviceName}. Check its history before retrying.`;
+      }
     } else {
       startErrors[id] = `Could not confirm deployment start for ${serviceName}. Check its history before retrying.`;
     }
@@ -163,7 +187,10 @@ async function startDeployment(id: number, serviceName: string) {
           <td class="deploy" role="cell">
             <button class="primary" :aria-label="`Deploy ${service.name}`" :disabled="pendingStarts[service.id] || notAdmin"
               @click="startDeployment(service.id, service.name)">{{ pendingStarts[service.id] ? 'Starting…' : 'deploy' }}</button>
-            <p v-if="startErrors[service.id]" role="alert">{{ startErrors[service.id] }}</p>
+            <p v-if="startErrors[service.id]" role="alert">
+              {{ startErrors[service.id] }}
+              <router-link v-if="selectedStart?.id === service.id && selectedStart.link" :to="selectedStart.link.to">{{ selectedStart.link.label }}</router-link>
+            </p>
           </td>
           <td class="delete" role="cell">
             <button class="danger" :aria-label="`Delete ${service.name}`" :disabled="serviceStore.pendingDeletes.has(service.id) || notAdmin"
