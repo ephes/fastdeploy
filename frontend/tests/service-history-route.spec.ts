@@ -46,3 +46,64 @@ it('roundtrips a real service-history link through a fresh router and resets pag
   expect(list.text()).not.toContain('fixture-seven');
   list.unmount();
 });
+
+it.each(['serviceId=abc', 'serviceId=7&serviceId=7', 'serviceId', 'serviceId=', 'serviceId=0', 'serviceId=9007199254740992'])(
+  'rejects a bookmarked filter %s until the all-services link is followed', async query => {
+    const pinia = createPinia();
+    const store = useDeployments(pinia);
+    const get = vi.fn().mockResolvedValue([]);
+    store.client = { get } as any;
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    await router.push('/deployments?' + query);
+    const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+    expect(list.get('[role="alert"]').text()).toContain('Invalid service filter');
+    expect(list.find('table').exists()).toBe(false);
+    expect(list.find('button').exists()).toBe(false);
+    await store.restoreHistory(() => true);
+    expect(get).not.toHaveBeenCalled();
+
+    await list.get('a').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/deployments');
+    expect(get.mock.calls).toEqual([['deployments/?limit=50']]);
+    list.unmount();
+  },
+);
+
+it('discards an outstanding page and its cursor across back/forward to an invalid filter', async () => {
+  const pinia = createPinia();
+  const store = useDeployments(pinia);
+  const rows = Array.from({ length: 50 }, (_, index) => ({
+    id: 100 - index, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'first-page',
+  }));
+  let finishPage!: (rows: unknown[]) => void;
+  const get = vi.fn().mockResolvedValueOnce(rows)
+    .mockImplementationOnce(() => new Promise(resolve => { finishPage = resolve; }))
+    .mockResolvedValue([]);
+  store.client = { get } as any;
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push('/deployments?serviceId=7');
+  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  expect(list.text()).toContain('first-page');
+  await list.get('button').trigger('click');
+  expect(get).toHaveBeenLastCalledWith('deployments/?limit=50&service_id=7&before_id=51');
+
+  await router.push('/deployments?serviceId=7&serviceId=8');
+  finishPage([{ ...rows[0], id: 50, origin: 'late-page' }]);
+  await flushPromises();
+  expect(store.historyBeforeId).toBeNull();
+  expect(store.historyIds).toEqual([]);
+  expect(store.deployments[50]).toBeUndefined();
+  expect(list.find('table').exists()).toBe(false);
+  expect(list.find('button').exists()).toBe(false);
+  expect(get).toHaveBeenCalledTimes(2);
+
+  router.back();
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+  expect(get).toHaveBeenLastCalledWith('deployments/?limit=50&service_id=7');
+  router.forward();
+  await vi.waitFor(() => expect(list.get('[role="alert"]').text()).toContain('Invalid service filter'));
+  expect(get).toHaveBeenCalledTimes(3);
+  list.unmount();
+});

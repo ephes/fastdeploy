@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router';
-import { computed, watch } from 'vue';
+import { computed, onUnmounted, watch } from 'vue';
 
 import { useDeployments } from '../stores/deployment';
 import { useServices } from '../stores/service';
 import { useSteps } from '../stores/step';
 import { formatDateTime, formatDuration, formatRelative } from '../format';
 import { deploymentResult, resultBadge } from '../deploymentResult';
+import { isId } from '../wireValues';
 import { useNow } from '../useNow';
 import type { Deployment } from '../typings';
 
@@ -17,10 +18,17 @@ const now = useNow(30_000);
 const route = useRoute();
 const serviceId = computed(() => {
   const value = route.query.serviceId;
+  if (value === undefined) return undefined;
   const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+  return isId(id) ? id : null;
 });
-watch(serviceId, (id) => deploymentStore.fetchDeployments(id), { immediate: true });
+watch(serviceId, (id) => {
+  if (id === null) deploymentStore.invalidateHistoryFilter();
+  else void deploymentStore.fetchDeployments(id);
+}, { immediate: true });
+onUnmounted(() => {
+  if (deploymentStore.historyServiceId === null) deploymentStore.historyServiceId = undefined;
+});
 const stepStore = useSteps();
 /** Steps cannot change a final result; only rows without one look at live steps. */
 const isFinal = (deployment: Deployment) => deployment.result === 'failed' || (!!deployment.finished && !!deployment.result);
@@ -37,13 +45,17 @@ const badges = computed(() => new Map(deploymentStore.historyDeployments.map((de
     <div class="page-head">
       <div>
         <h1>Deployments</h1>
-        <p v-if="serviceId !== undefined" class="sub">
+        <p v-if="serviceId === null" class="sub" role="alert">
+          Invalid service filter.
+          <router-link :to="{ name: 'deployment-list' }">Show all services</router-link>
+        </p>
+        <p v-else-if="serviceId !== undefined" class="sub">
           Only {{ serviceStore.services[serviceId]?.name ?? `service ${serviceId}` }}.
           <router-link :to="{ name: 'deployment-list' }">Show all services</router-link>
         </p>
       </div>
     </div>
-    <div class="panel">
+    <div v-if="serviceId !== null" class="panel">
       <table class="data-table history" role="table">
         <thead role="rowgroup"><tr role="row">
           <th role="columnheader">Deployment</th>
@@ -77,7 +89,7 @@ const badges = computed(() => new Map(deploymentStore.historyDeployments.map((de
       <p v-if="!deploymentStore.historyDeployments.length && !deploymentStore.historyLoading && !deploymentStore.historyError"
         class="empty muted">No deployments yet.</p>
     </div>
-    <div class="more">
+    <div v-if="serviceId !== null" class="more">
       <p v-if="deploymentStore.historyError" role="alert">{{ deploymentStore.historyError }}</p>
       <button v-if="deploymentStore.historyError" :disabled="deploymentStore.historyLoading"
         @click="deploymentStore.retryHistory()">Retry history</button>

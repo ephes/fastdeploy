@@ -51,7 +51,8 @@ export const useDeployments = defineStore("deployments", {
       historyIds: [] as number[],
       historyRestorePages: null as number | null,
       historyBeforeId: null as number | null,
-      historyServiceId: undefined as number | undefined,
+      /** Undefined selects all services. Null suspends history for an invalid route filter. */
+      historyServiceId: undefined as number | undefined | null,
       historyHasMore: true,
       historyLoading: false,
       historyError: "",
@@ -306,8 +307,20 @@ export const useDeployments = defineStore("deployments", {
         this.pendingFetches = this.pendingFetches.filter((pending) => pending !== changed);
       }
     },
+    invalidateHistoryFilter() {
+      this.historyGeneration++;
+      this.historyServiceId = null;
+      this.historyIds = [];
+      this.historyBeforeId = null;
+      this.historyRestorePages = null;
+      this.historyHasMore = false;
+      this.historyLoading = false;
+      this.historyError = "";
+      this.historyRetryAppend = false;
+    },
     /** Restore the visible depth, retaining the target if a socket drops mid-refresh. */
     async restoreHistory(ownsRefresh: () => boolean) {
+      if (this.historyServiceId === null) return;
       const pages = Math.min(
         MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE,
         Math.max(1, this.historyRestorePages ?? 0, Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE)),
@@ -324,7 +337,7 @@ export const useDeployments = defineStore("deployments", {
       if (isCurrent() && !this.historyError) this.historyRestorePages = null;
     },
     retryHistory() {
-      if (this.historyLoading || !this.historyError) return;
+      if (this.historyServiceId === null || this.historyLoading || !this.historyError) return;
       return this.fetchDeployments(this.historyServiceId, this.historyRetryAppend);
     },
     /** Replace the history window or append one bounded page. */
@@ -340,6 +353,8 @@ export const useDeployments = defineStore("deployments", {
         this.historyServiceId = serviceId;
         this.historyRestorePages = null;
       }
+      const requestedServiceId = this.historyServiceId;
+      if (requestedServiceId === null) return;
       const generation = this.historyGeneration;
       const ownsHistory = () => isCurrentSession() && generation === this.historyGeneration;
       const isCurrent = () => ownsHistory() && ownsRefresh();
@@ -357,7 +372,6 @@ export const useDeployments = defineStore("deployments", {
       this.historyLoading = true;
       this.historyError = "";
       this.historyRetryAppend = false;
-      const requestedServiceId = this.historyServiceId;
       const beforeId = loadMore ? this.historyBeforeId : null;
       const params = new URLSearchParams({ limit: String(HISTORY_PAGE_SIZE) });
       if (requestedServiceId !== undefined) params.set("service_id", String(requestedServiceId));
