@@ -161,8 +161,11 @@ offers **force sync**, which asks for confirmation first. While a sync runs the 
 reads "Syncing…" and stays disabled, so a double click starts one request.
 
 Service history links use `/static/deployments?serviceId=7`. Reloading, sharing and browser
-back/forward retain the filter. Each filter change requests a new bounded page from the newest deployments;
-older responses are retired and the previous cursor is never sent for that refresh.
+back/forward retain the filter. Omit `serviceId` for all services, or supply one ID
+from 1 through 2147483647 in decimal digits for a single service. An empty, malformed or repeated
+parameter shows “Invalid service filter” and suspends history loading. Select **Show all
+services** to clear the filter. Opening a valid history starts at the newest page; rows and
+the paging cursor of the previous filter disappear at once, even if the new page fails to load.
 
 ## Dependency security
 
@@ -187,7 +190,11 @@ GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249 (eight affected package nodes).
 
 Replacing a socket retires its callbacks and pending reconnect waits. Only the
 current socket can authenticate or update stores. After reconnect authentication,
-service and history refreshes start immediately. Retained deployment step inventories
+services refresh immediately. Deployment history restores the visible window. While a service
+filter (valid or invalid) is shown, or when a filter interrupts the refresh, recovery of the shared
+all-services history stays pending. It completes, to the depth that history had, when global history
+opens or the history view is left. Leaving a filtered history also returns the shared window to all
+services, so a later reconnect refreshes all services. Retained deployment step inventories
 run at most four at a time per WebSocket client. Logout or a socket replacement
 retires queued work from the old refresh. In-flight requests keep their slots
 until they settle, and retired requests cannot publish results.
