@@ -1,7 +1,8 @@
 """Database-free tests for account/token CLI dispatch, output and resource cleanup."""
 
 import importlib.util
-from datetime import datetime, timezone
+import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -92,7 +93,7 @@ def test_issueservicetoken_requires_options(commands_module, runner, missing):
 def token_records():
     return [
         model.ServiceToken(
-            jti="fixture-active",
+            jti="fixture-expired",
             service="sample-service",
             user="sample-user",
             origin="sample-cli",
@@ -114,17 +115,66 @@ def token_records():
 def test_listservicetokens_inventory(commands_module, runner, monkeypatch, token_records):
     inventory = AsyncMock(return_value=token_records)
     monkeypatch.setattr(commands_module, "_listservicetokens", inventory)
-    # Keep Rich's real output but prevent terminal-width-dependent line wrapping.
-    monkeypatch.setenv("COLUMNS", "240")
     result = runner.invoke(commands_module.cli, ["listservicetokens"])
     assert result.exit_code == 0, result.output
     inventory.assert_awaited_once_with()
     assert result.stdout.splitlines() == [
-        "fixture-active  service=sample-service user=sample-user origin=sample-cli "
-        "expires=2026-02-01T00:00:00+00:00 active",
+        "fixture-expired  service=sample-service user=sample-user origin=sample-cli "
+        "expires=2026-02-01T00:00:00+00:00 expired 2026-02-01T00:00:00+00:00",
         "fixture-revoked  service=other-service user=other-user origin=sample-api "
         "expires=2026-02-02T00:00:00+00:00 revoked 2026-01-03T00:00:00+00:00",
     ]
+
+
+@pytest.mark.parametrize(
+    "options, ids, status",
+    [
+        (["--service", "other-service"], ["fixture-revoked"], 0),
+        (["--active"], ["soon", "later"], 0),
+        (["--expiring-within", "2"], ["soon"], 1),
+        (["--expiring-within", "1"], [], 0),
+        (["--service", "other-service", "--expiring-within", "90"], [], 0),
+    ],
+)
+def test_token_inventory_filters(commands_module, runner, monkeypatch, token_records, options, ids, status):
+    now = datetime(2026, 12, 10, tzinfo=timezone.utc)
+    monkeypatch.setattr(commands_module, "datetime", MagicMock(now=MagicMock(return_value=now)))
+    for jti, lifetime in [("soon", timedelta(days=2)), ("later", timedelta(days=2, microseconds=1))]:
+        token_records.append(
+            model.ServiceToken(
+                jti=jti, service="sample-service", user="u", origin="cli", issued_at=now, expires_at=now + lifetime
+            )
+        )
+    monkeypatch.setattr(commands_module, "_listservicetokens", AsyncMock(return_value=token_records))
+    result = runner.invoke(commands_module.cli, ["listservicetokens", "--json", *options])
+    assert result.exit_code == status
+    rows = json.loads(result.stdout)
+    assert [row["jti"] for row in rows] == ids
+    for row in rows:
+        assert set(row) == {"jti", "service", "user", "origin", "expires_at", "revoked_at", "state"}
+        assert row["state"] == ("revoked" if row["jti"] == "fixture-revoked" else "active")
+    if options == ["--active"]:
+        result = runner.invoke(commands_module.cli, ["listservicetokens", "--active"])
+        assert "active (expires in 2 days)" in result.stdout
+        assert "active (expires in 3 days)" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["listservicetokens"],
+        ["issueservicetoken", "--service", "s", "--user", "u", "--days", "1"],
+        ["revokeservicetoken", "example"],
+        ["purgeservicetokens"],
+    ],
+)
+def test_token_database_failure(commands_module, runner, monkeypatch, argv):
+    error = IntegrityError("statement", {"value": "synthetic-private"}, ValueError("synthetic-private"))
+    monkeypatch.setattr(commands_module, "_" + argv[0], AsyncMock(side_effect=error))
+    result = runner.invoke(commands_module.cli, argv)
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert result.stderr == "service token database operation failed (IntegrityError)\n"
 
 
 def test_listservicetokens_empty(commands_module, runner, monkeypatch):
@@ -238,6 +288,15 @@ async def test_token_mutation_helpers_dispatch_and_close(
     bus.uow.close.assert_awaited_once_with()
 
 
+@pytest.mark.asyncio
+async def test_history_upgrade_hides_database_parameters(commands_module, monkeypatch):
+    engine = MagicMock(dispose=AsyncMock())
+    create_engine = MagicMock(return_value=engine)
+    monkeypatch.setattr(commands_module, "create_async_engine", create_engine)
+    await commands_module._upgrade_history_indexes()
+    assert create_engine.call_args.kwargs["hide_parameters"] is True
+
+
 def test_createuser_environment_credentials(commands_module, runner, monkeypatch):
     password_hash = commands_module.get_password_hash("synthetic-environment-password")
     monkeypatch.setenv("INITIAL_USER_NAME", "sample-bootstrap")
@@ -259,17 +318,16 @@ def test_createuser_interactive_credentials_are_hashed(commands_module, runner, 
     monkeypatch.delenv("INITIAL_USER_NAME", raising=False)
     monkeypatch.delenv("INITIAL_PASSWORD_HASH", raising=False)
     monkeypatch.setenv("USER", "sample-default")
-    prompt = MagicMock(side_effect=["sample-interactive", "synthetic-interactive-password"])
+    prompt = MagicMock(return_value="sample-interactive")
+    password_prompt = MagicMock(return_value="synthetic-interactive-password")
+    monkeypatch.setattr(commands_module.getpass, "getpass", password_prompt)
     monkeypatch.setattr(commands_module.Prompt, "ask", prompt)
     create = AsyncMock(return_value=events.UserCreated(id=1, name="sample-interactive"))
     monkeypatch.setattr(commands_module, "createuser_async", create)
     result = runner.invoke(commands_module.cli, ["createuser"])
     assert result.exit_code == 0, result.output
-    assert prompt.call_count == 2
-    assert prompt.call_args_list[0].args == ("Enter username",)
-    assert prompt.call_args_list[0].kwargs == {"default": "sample-default"}
-    assert prompt.call_args_list[1].args == ("Enter password",)
-    assert prompt.call_args_list[1].kwargs == {"password": True}
+    prompt.assert_called_once_with("Enter username", default="sample-default")
+    assert password_prompt.call_count == 2
     create.assert_awaited_once()
     username, credential_digest = create.await_args.args
     assert username == "sample-interactive"
@@ -280,23 +338,49 @@ def test_createuser_interactive_credentials_are_hashed(commands_module, runner, 
     assert "synthetic-interactive-password" not in result.output
 
 
-def test_createuser_failure_exits_nonzero(commands_module, runner, monkeypatch):
-    monkeypatch.setenv("INITIAL_USER_NAME", "sample-bootstrap")
-    monkeypatch.setenv("INITIAL_PASSWORD_HASH", "synthetic-prehashed-value")
-    create = AsyncMock(side_effect=RuntimeError("synthetic creation failure"))
+@pytest.mark.parametrize("entries", [["", ""], ["one", "two"], ["bad\0", "bad\0"], [EOFError()]])
+def test_createuser_refuses_bad_input(commands_module, runner, monkeypatch, entries):
+    monkeypatch.delenv("INITIAL_USER_NAME", raising=False)
+    monkeypatch.setattr(commands_module.Prompt, "ask", MagicMock(return_value="bootstrap"))
+    monkeypatch.setattr(commands_module.getpass, "getpass", MagicMock(side_effect=entries))
+    create = AsyncMock()
     monkeypatch.setattr(commands_module, "createuser_async", create)
     result = runner.invoke(commands_module.cli, ["createuser"])
-    assert result.exit_code == 1, result.output
-    create.assert_awaited_once_with("sample-bootstrap", "synthetic-prehashed-value")
-    assert "failed to create user sample-bootstrap" in result.stdout
-    assert "synthetic creation failure" in result.stdout
-    assert "created:" not in result.stdout
-    assert "synthetic-prehashed-value" not in result.output
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    create.assert_not_called()
+
+
+def test_createuser_refuses_invalid_environment_hash(commands_module, runner, monkeypatch):
+    monkeypatch.setenv("INITIAL_USER_NAME", "sample-bootstrap")
+    monkeypatch.setenv("INITIAL_PASSWORD_HASH", "synthetic-invalid")
+    create = AsyncMock()
+    monkeypatch.setattr(commands_module, "createuser_async", create)
+    result = runner.invoke(commands_module.cli, ["createuser"])
+    assert result.exit_code == 1
+    assert result.stderr == "unusable INITIAL_PASSWORD_HASH\n"
+    assert "synthetic-invalid" not in result.output
+    create.assert_not_called()
+
+
+def test_createuser_failure_exits_nonzero(commands_module, runner, monkeypatch):
+    password_hash = commands_module.get_password_hash("synthetic-password")
+    monkeypatch.setenv("INITIAL_USER_NAME", "sample-bootstrap")
+    monkeypatch.setenv("INITIAL_PASSWORD_HASH", password_hash)
+    error = IntegrityError("statement", {"password": password_hash}, RuntimeError("synthetic failure"))
+    create = AsyncMock(side_effect=error)
+    monkeypatch.setattr(commands_module, "createuser_async", create)
+    result = runner.invoke(commands_module.cli, ["createuser"])
+    assert result.exit_code == 1
+    create.assert_awaited_once_with("sample-bootstrap", password_hash)
+    assert result.stderr == "failed to create user (IntegrityError)\n"
+    assert password_hash not in result.output
 
 
 def test_createuser_existing_user_succeeds_without_replacing_password(commands_module, runner, monkeypatch):
     monkeypatch.setenv("INITIAL_USER_NAME", "sample-existing")
-    monkeypatch.setenv("INITIAL_PASSWORD_HASH", "synthetic-new-hash")
+    new_hash = commands_module.get_password_hash("synthetic-password")
+    monkeypatch.setenv("INITIAL_PASSWORD_HASH", new_hash)
     existing = model.User(name="sample-existing", password="synthetic-original-hash")
     uow = MagicMock(users=SimpleNamespace(get=AsyncMock(return_value=existing)), close=AsyncMock())
     uow.__aenter__.return_value = uow
@@ -310,7 +394,7 @@ def test_createuser_existing_user_succeeds_without_replacing_password(commands_m
     assert result.exit_code == 0, result.output
     assert "user sample-existing already exists" in result.stdout
     assert "created:" not in result.stdout
-    assert "synthetic-new-hash" not in result.output
+    assert new_hash not in result.output
     assert "synthetic-original-hash" not in result.output
     uow.users.get.assert_awaited_once_with("sample-existing")
     bus.handle.assert_not_called()

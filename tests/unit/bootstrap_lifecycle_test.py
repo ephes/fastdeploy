@@ -27,7 +27,8 @@ async def test_cleanup_logging_failure_preserves_initiating_error(
 ) -> None:
     primary = asyncio.CancelledError("synthetic body cancellation") if entry_point == "lifespan_body" else ValueError()
     engine = SimpleNamespace(dispose=AsyncMock(side_effect=RuntimeError("synthetic disposal failure")))
-    monkeypatch.setattr(bootstrap, "create_async_engine", Mock(return_value=engine))
+    create_engine = Mock(return_value=engine)
+    monkeypatch.setattr(bootstrap, "create_async_engine", create_engine)
     monkeypatch.setattr(
         bootstrap, "sessionmaker", Mock(side_effect=primary if entry_point in {"direct", "cli"} else None)
     )
@@ -53,6 +54,7 @@ async def test_cleanup_logging_failure_preserves_initiating_error(
                 assert entry_point == "lifespan_body"
                 raise primary
 
+    assert create_engine.call_args.kwargs["hide_parameters"] is True
     assert caught.value is primary
     engine.dispose.assert_awaited_once_with()
     category = "database_cleanup_failed" if entry_point.startswith("lifespan") else "bootstrap_cleanup_failed"

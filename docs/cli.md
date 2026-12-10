@@ -118,7 +118,7 @@ Issues a recorded, revocable service token and prints it once. `--service` and
 `--user` must exist, `--days` must be between 1 and `SERVICE_TOKEN_MAX_EXPIRE_DAYS`
 (default 90), and `--origin` (default `cli`) is recorded with the token. Only the
 token is written to stdout, so a script can capture it; the token id (`jti`) and
-expiry go to stderr. If the token cannot be issued, the reason goes to stderr and
+expiry go to stderr. If issuance is refused, the reason goes to stderr and
 the command exits with status 1. Run it with the deployed `.env` (on a host:
 `cd /home/fastdeploy/site && sudo -u fastdeploy .venv/bin/python commands.py ...`).
 
@@ -134,9 +134,17 @@ is lost.
 `listservicetokens` lists the issued service tokens with their id (`jti`),
 service, user, origin, expiry and revocation state. `revokeservicetoken <jti>`
 revokes a service token, so deployments can no longer be started with it. It
-exits with status 1 if no token with this id was issued. Inventory includes active
-and revoked records, never the JWT itself; an empty inventory prints nothing
-and exits successfully. Revocation success identifies the JTI, service, user and
+exits with status 1 if no token with this id was issued. Inventory shows active tokens with their remaining days (rounded up),
+expired tokens with their expiry time, and revoked tokens with their revocation time.
+Revocation takes precedence over expiry. Use `--service NAME` for an exact match and
+`--active` to omit expired and revoked records. Add `--json` for an array of metadata
+including `state`, `expires_at` and nullable `revoked_at`. An empty result prints
+nothing in text mode or `[]` in JSON. Neither format contains the JWT.
+
+For a rotation check, `--expiring-within DAYS` lists active tokens expiring within
+the next DAYS (inclusive) and exits with status 1 if any match, 0 otherwise.
+The service filter also applies. Listing, issuing, revoking and purging tokens
+report database failures on stderr and exit with status 2. Revocation success identifies the JTI, service, user and
 revocation time. Omitting the required JTI is a usage error (status 2).
 
 ```shell
@@ -177,8 +185,10 @@ uv run python commands.py upgrade-history-indexes
 Creates a FastDeploy user interactively or from environment variables.
 
 Set both `INITIAL_USER_NAME` and `INITIAL_PASSWORD_HASH` to supply an existing
-password hash without prompting. Otherwise the command prompts for a username
-and a hidden password, then hashes the password before creating the user.
+bcrypt hash without prompting. An unusable hash exits with status 1 before database access.
+Otherwise enter a username and type the same password twice at the terminal with echo
+disabled. Empty passwords, NUL characters and passwords longer than 4096 characters
+are refused. Database failures report only the exception class.
 Successful creation exits with status 0. Failed creation prints a diagnostic
 and exits with status 1 so automation can detect the failure.
 If the username already exists, the command reports that and exits with status 0

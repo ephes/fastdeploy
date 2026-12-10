@@ -40,7 +40,7 @@ async def bootstrap(
     engine = None
     try:
         if uow is None:
-            engine = create_async_engine(settings.database_url, echo=False)
+            engine = create_async_engine(settings.database_url, echo=False, hide_parameters=True)
             session_factory = sessionmaker(class_=AsyncSession, expire_on_commit=False)
             owned_uow = unit_of_work.SqlAlchemyUnitOfWork(engine, session_factory)
             uow = owned_uow
@@ -102,7 +102,7 @@ async def database_lifespan(app):
     whole lifetime, so a shared bounded pool would let open dashboards or idle
     unauthenticated sockets starve runner step reports and deployment starts.
     """
-    engine = create_async_engine(settings.database_url, echo=False, poolclass=NullPool)
+    engine = create_async_engine(settings.database_url, echo=False, hide_parameters=True, poolclass=NullPool)
     failed = False
     try:
         orm.start_mappers()

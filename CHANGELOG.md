@@ -134,6 +134,11 @@ Upgrading an installation from `0378583` (installed before every change below ex
   still listed separately. An ordinary click never forces the sync: removals the server refuses
   show the deletion proposal with its own **force sync** confirmation, as before. While a sync
   runs the button reads "Syncing…" and stays disabled.
+- `createuser` confirms interactive passwords and rejects unusable bootstrap hashes.
+  Application and CLI database engines hide statement parameters in diagnostics.
+- The service-token inventory identifies expired tokens and supports service, active
+  and expiry-window filters, JSON output and rotation-check exit status. Token commands
+  report database failures with status 2.
 - Developer files: the outdated `commandlines.txt` (old `app.main:app` layout, pip-compile) and
   `.flake8` (the repository uses ruff) are removed; `.vscode/launch.json` starts
   `deploy.entrypoints.fastapi_app:app` with `PYTHONPATH=src` and the Vite port 5173, after a

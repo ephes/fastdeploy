@@ -6,7 +6,9 @@ import platform
 import subprocess
 import sys
 import warnings
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Never
 
 
 def bootstrap():
@@ -90,6 +92,29 @@ async def createuser_async(username, password_hash) -> events.UserCreated | None
         await bus.uow.close()
 
 
+def _prompt_password_hash() -> str:
+    try:
+        with warnings.catch_warnings():
+            # Without a terminal getpass would read the password with echo.
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            password = getpass.getpass("Enter new password: ")
+            repeated = getpass.getpass("Repeat new password: ")
+    except (getpass.GetPassWarning, EOFError):
+        typer.echo("no terminal to read the password without echo, nothing changed", err=True)
+        sys.exit(1)
+    if not password:
+        typer.echo("empty password refused, nothing changed", err=True)
+        sys.exit(1)
+    if password != repeated:
+        typer.echo("passwords differ, nothing changed", err=True)
+        sys.exit(1)
+    try:
+        return get_password_hash(password)
+    except ValueError:
+        typer.echo("password refused (NUL character or longer than 4096 characters)", err=True)
+        sys.exit(1)
+
+
 @cli.command()
 def createuser():
     """
@@ -102,18 +127,21 @@ def createuser():
         password_hash = os.environ["INITIAL_PASSWORD_HASH"]
     except KeyError:
         username = Prompt.ask("Enter username", default=os.environ.get("USER", "fastdeploy"))
-        password_hash = get_password_hash(Prompt.ask("Enter password", password=True))
-    rprint(f"creating user {username}")
+        password_hash = _prompt_password_hash()
+    else:
+        if not password_hash_usable(password_hash):
+            typer.echo("unusable INITIAL_PASSWORD_HASH", err=True)
+            sys.exit(1)
+    typer.echo(f"creating user {username}")
     try:
         user_created = asyncio.run(createuser_async(username, password_hash))
-        if user_created is None:
-            rprint(f"user {username} already exists")
-        else:
-            rprint("created: ", user_created)
-    except Exception as e:
-        rprint(f"failed to create user {username}")
-        rprint(f"{e}")
+    except Exception as exc:
+        typer.echo(f"failed to create user ({type(exc).__name__})", err=True)
         sys.exit(1)
+    if user_created is None:
+        typer.echo(f"user {username} already exists")
+    else:
+        typer.echo(f"created: {user_created.name}")
 
 
 async def _password_rows() -> list[tuple[int, object]]:
@@ -171,26 +199,7 @@ def setpassword(
     if not -POSTGRES_INTEGER_MAX - 1 <= user_id <= POSTGRES_INTEGER_MAX:
         typer.echo(f"no user with id {user_id}", err=True)
         sys.exit(1)
-    try:
-        with warnings.catch_warnings():
-            # Without a terminal getpass would read the password with echo.
-            warnings.simplefilter("error", getpass.GetPassWarning)
-            password = getpass.getpass("Enter new password: ")
-            repeated = getpass.getpass("Repeat new password: ")
-    except getpass.GetPassWarning:
-        typer.echo("no terminal to read the password without echo, nothing changed", err=True)
-        sys.exit(1)
-    if not password:
-        typer.echo("empty password refused, nothing changed", err=True)
-        sys.exit(1)
-    if password != repeated:
-        typer.echo("passwords differ, nothing changed", err=True)
-        sys.exit(1)
-    try:
-        password_hash = get_password_hash(password)
-    except ValueError:
-        typer.echo("password refused (NUL character or longer than 4096 characters)", err=True)
-        sys.exit(1)
+    password_hash = _prompt_password_hash()
     try:
         stored = asyncio.run(_store_password_hash(user_id, password_hash))
     except Exception:
@@ -206,7 +215,7 @@ def setpassword(
 
 
 async def _upgrade_history_indexes() -> None:
-    engine = create_async_engine(settings.database_url)
+    engine = create_async_engine(settings.database_url, hide_parameters=True)
     try:
         async with engine.begin() as conn:
             await conn.run_sync(create_history_indexes)
@@ -267,17 +276,68 @@ async def _listservicetokens():
         await bus.uow.close()
 
 
+def _token_database_error(exc: Exception) -> Never:
+    typer.echo(f"service token database operation failed ({type(exc).__name__})", err=True)
+    sys.exit(2)
+
+
 @cli.command()
-def listservicetokens():
-    """
-    List issued service tokens (id, service, user, origin, expiry, revocation).
-    """
-    for token in asyncio.run(_listservicetokens()):
-        state = f"revoked {token.revoked_at.isoformat()}" if token.revoked_at else "active"
-        rprint(
-            f"{token.jti}  service={token.service} user={token.user} origin={token.origin} "
-            f"expires={token.expires_at.isoformat()} {state}"
-        )
+def listservicetokens(
+    service: str | None = typer.Option(None, "--service", help="Only list tokens for this service."),
+    active: bool = typer.Option(False, "--active", help="Only list active tokens."),
+    as_json: bool = typer.Option(False, "--json", help="Print a JSON array of token metadata."),
+    expiring_within: int | None = typer.Option(
+        None, "--expiring-within", min=0, help="List active tokens expiring within this many days and exit 1 if any."
+    ),
+):
+    """List issued service tokens and their current status."""
+    try:
+        tokens = asyncio.run(_listservicetokens())
+    except Exception as exc:
+        _token_database_error(exc)
+    now = datetime.now(timezone.utc)
+    matched = False
+    rows = []
+    for token in tokens:
+        if service is not None and token.service != service:
+            continue
+        remaining = token.expires_at - now
+        days = remaining.days + bool(remaining.seconds or remaining.microseconds)
+        if token.revoked_at is not None:
+            state = "revoked"
+            detail = token.revoked_at.isoformat()
+        elif token.expires_at <= now:
+            state = "expired"
+            detail = token.expires_at.isoformat()
+        else:
+            state = "active"
+            detail = f"(expires in {days} days)"
+        if (active or expiring_within is not None) and state != "active":
+            continue
+        if expiring_within is not None and days > expiring_within:
+            continue
+        matched = True
+        if as_json:
+            rows.append(
+                {
+                    "jti": token.jti,
+                    "service": token.service,
+                    "user": token.user,
+                    "origin": token.origin,
+                    "expires_at": token.expires_at.isoformat(),
+                    "revoked_at": token.revoked_at.isoformat() if token.revoked_at else None,
+                    "state": state,
+                }
+            )
+        else:
+            typer.echo(
+                f"{token.jti}  service={token.service} user={token.user} origin={token.origin} "
+                f"expires={token.expires_at.isoformat()} {state} {detail}"
+            )
+    if as_json:
+        typer.echo(json.dumps(rows))
+    if expiring_within is not None and matched:
+        sys.exit(1)
 
 
 async def _issueservicetoken(service: str, origin: str, user: str, days: int):
@@ -310,6 +370,8 @@ def issueservicetoken(
     except ServiceTokenIssueRefused as e:
         typer.echo(f"service token not issued: {e}", err=True)
         sys.exit(1)
+    except Exception as exc:
+        _token_database_error(exc)
     typer.echo(
         f"issued service token {record.jti} (service {record.service}, user {record.user}, "
         f"origin {record.origin}) expiring {record.expires_at.isoformat()}",
@@ -336,6 +398,8 @@ def revokeservicetoken(jti: str):
     except ServiceTokenNotFound:
         rprint(f"[red]service token {jti} not found[/red]")
         sys.exit(1)
+    except Exception as exc:
+        _token_database_error(exc)
     rprint(f"revoked service token {jti} (service {token.service}, user {token.user}) at {token.revoked_at}")
 
 
@@ -362,7 +426,10 @@ def purgeservicetokens(
     --older-than-days days ago. Such tokens are rejected anyway.
     """
     retention_days = older_than_days if older_than_days is not None else settings.service_token_retention_days
-    deleted = asyncio.run(_purgeservicetokens(retention_days))
+    try:
+        deleted = asyncio.run(_purgeservicetokens(retention_days))
+    except Exception as exc:
+        _token_database_error(exc)
     rprint(f"deleted {deleted} service token record(s) expired or revoked more than {retention_days} days ago")
 
 
