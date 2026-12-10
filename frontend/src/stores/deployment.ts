@@ -321,6 +321,14 @@ export const useDeployments = defineStore("deployments", {
       this.historyRetryAppend = false;
     },
     openHistory(serviceId?: number) {
+      if (serviceId !== this.historyServiceId) {
+        // Rows and the cursor of another filter must not stay visible while the new page loads or fails.
+        this.historyIds = [];
+        this.historyBeforeId = null;
+        this.historyHasMore = false;
+        this.historyError = "";
+        this.historyRetryAppend = false;
+      }
       const recovery = this.historyRecovery;
       if (serviceId === undefined && recovery?.needsGlobal && recovery.ownsRefresh()) {
         this.historyServiceId = undefined;
@@ -342,7 +350,8 @@ export const useDeployments = defineStore("deployments", {
       const previous = this.historyRecovery;
       const recovery = {
         ownsRefresh,
-        needsGlobal: serviceId === null || !!previous?.needsGlobal,
+        // A filtered or invalid view restores only its own rows; the shared global cache follows later.
+        needsGlobal: serviceId !== undefined || !!previous?.needsGlobal,
         pages: Math.max(pages, previous?.needsGlobal ? previous.pages : 0),
       };
       this.historyRecovery = recovery;

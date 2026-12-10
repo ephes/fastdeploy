@@ -164,7 +164,8 @@ Service history links use `/static/deployments?serviceId=7`. Reloading, sharing 
 back/forward retain the filter. Omit `serviceId` for all services, or supply one ID
 from 1 through 2147483647 in decimal digits for a single service. An empty, malformed or repeated
 parameter shows “Invalid service filter” and suspends history loading. Select **Show all
-services** to clear the filter. Opening a valid history starts at the newest page.
+services** to clear the filter. Opening a valid history starts at the newest page; rows and
+the paging cursor of the previous filter disappear at once, even if the new page fails to load.
 
 ## Dependency security
 
@@ -192,7 +193,7 @@ current socket can authenticate or update stores. After reconnect authentication
 services refresh immediately. An invalid service filter pauses deployment history recovery,
 including a refresh already in flight. Opening global history refreshes the shared deployment
 cache. If the user visits another filtered history first, recovery of the shared cache resumes
-when they leave the history view. Retained deployment step inventories
+when they leave the history view. The same applies to a reconnect while a valid service filter is shown. Retained deployment step inventories
 run at most four at a time per WebSocket client. Logout or a socket replacement
 retires queued work from the old refresh. In-flight requests keep their slots
 until they settle, and retired requests cannot publish results.

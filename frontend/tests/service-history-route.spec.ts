@@ -189,3 +189,54 @@ it('recovers the interrupted global depth after a socket replacement and a filte
   expect(get.mock.calls.slice(4)).toEqual([['deployments/?limit=50'], ['deployments/?limit=50&before_id=51']]);
   expect(store.deployments[50].finished).toBeInstanceOf(Date);
 });
+
+it('recovers shared deployments after a reconnect during a valid service filter', async () => {
+  const pinia = createPinia();
+  const store = useDeployments(pinia);
+  const seven = { id: 5, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'fixture-seven' };
+  const eight = { ...seven, id: 6, service_id: 8, origin: 'fixture-eight' };
+  const get = vi.fn().mockResolvedValueOnce([eight, seven]).mockResolvedValueOnce([eight]).mockResolvedValueOnce([eight])
+    .mockResolvedValueOnce([eight, { ...seven, finished: '2026-11-01T00:00:05Z' }]);
+  store.client = { get } as any;
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push('/deployments');
+  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  await router.push('/deployments?serviceId=8'); await flushPromises();
+  await store.restoreHistory(() => true);
+  expect(get.mock.calls.slice(1)).toEqual([['deployments/?limit=50&service_id=8'], ['deployments/?limit=50&service_id=8']]);
+  expect(store.deployments[5].finished).toBeNull();
+  list.unmount();
+  await flushPromises();
+  expect(get).toHaveBeenLastCalledWith('deployments/?limit=50');
+  expect(store.deployments[5].finished).toBeInstanceOf(Date);
+});
+
+it('hides the rows and cursor of a service filter while all services load or fail', async () => {
+  const pinia = createPinia();
+  const store = useDeployments(pinia);
+  const rows = Array.from({ length: 50 }, (_, index) => ({
+    id: 100 - index, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'service-seven',
+  }));
+  let failGlobal!: (error: Error) => void;
+  const get = vi.fn().mockResolvedValueOnce(rows)
+    .mockImplementationOnce(() => new Promise((_, reject) => { failGlobal = reject; }));
+  store.client = { get } as any;
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push('/deployments?serviceId=7');
+  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+  await flushPromises();
+  expect(store.historyBeforeId).toBe(51);
+  await list.get('a').trigger('click');
+  await flushPromises();
+  expect(get).toHaveBeenLastCalledWith('deployments/?limit=50');
+  expect(list.text()).not.toContain('service-seven');
+  expect(store.historyBeforeId).toBeNull();
+  expect(list.findAll('button').map(button => button.text())).toEqual([]);
+  failGlobal(new Error('offline'));
+  await flushPromises();
+  expect(list.text()).not.toContain('service-seven');
+  expect(list.text()).toContain('Could not load deployment history');
+  expect(list.get('button').text()).toBe('Retry history');
+  list.unmount();
+});
