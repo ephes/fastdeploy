@@ -1,5 +1,12 @@
 # Dependency security
 
+## December 2026 orjson removal
+
+FastDeploy dropped its unused direct dependency on orjson 3.11.6, the package
+covered by PYSEC-2026-4403, PYSEC-2026-4405 and PYSEC-2026-4406. A frozen
+production sync removes it from existing environments. The API and WebSocket
+step events keep their existing JSON formats.
+
 ## December 2026 refresh and passlib removal
 
 The lock raises two development-group packages for advisories published on

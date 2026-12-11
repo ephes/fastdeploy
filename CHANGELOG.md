@@ -528,6 +528,7 @@ Upgrading an installation from `0378583` (installed before every change below ex
   environment and interactive credentials without exposing passwords or hashes.
 
 ### Security
+- Frozen installs now omit the unused orjson package. API responses and WebSocket step messages keep their existing JSON formats.
 - Update the development-only filelock 4.2.10 → 4.4.1 (GHSA-22wc-j8c9-7gxg and related) and
   nbconvert 7.17.1 → 7.17.2 (GHSA-pjvx-prjx-h659); uv constraints keep these floors.
 - Update the development-only `mistune` dependency (via `nbconvert`) from 3.3.3 to 3.4.0 to
