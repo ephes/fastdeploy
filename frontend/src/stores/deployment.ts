@@ -442,6 +442,8 @@ export const useDeployments = defineStore("deployments", {
           reportFailure();
           return;
         }
+        // Live rows filled the window meanwhile and moved its cursor; this page continues the old one.
+        if (loadMore && this.historyBeforeId !== beforeId) return;
         const deployments = deploymentPage(response, requestedServiceId, beforeId);
         const historyIds = new Set(this.historyIds);
         if (!loadMore) {

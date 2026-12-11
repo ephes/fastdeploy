@@ -457,3 +457,30 @@ it.each([1, undefined])("reconnects at the historical cursor and returns to live
   }
   expect(store.historyError).toBe("");
 });
+
+it("keeps older runs reachable when live rows fill the window during load more", async () => {
+  const store = useDeployments();
+  const pages = [0, 1, 2].map(n => Array.from({ length: 50 }, (_, i) => row(250 - 50 * n - i)));
+  let respond!: (rows: unknown[]) => void;
+  const get = vi.fn()
+    .mockResolvedValueOnce(pages[0]).mockResolvedValueOnce(pages[1]).mockResolvedValueOnce(pages[2])
+    .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }))
+    .mockResolvedValueOnce([row(101)]);
+  store.client = { get } as any;
+  await store.openHistory(1);
+  await store.fetchDeployments(1, true);
+  await store.fetchDeployments(1, true);
+  expect(store.historyIds).toHaveLength(150);
+  const pending = store.fetchDeployments(1, true);
+  expect(get).toHaveBeenLastCalledWith("deployments/?limit=50&service_id=1&before_id=101");
+  for (let id = 251; id <= 301; id++) store.onMessage({ ...row(id), serviceId: 1 } as any);
+  expect(store.historyBeforeId).toBe(102);
+  respond([]);
+  await pending;
+  expect(store.historyIds).toHaveLength(200);
+  expect(store.historyHasMore).toBe(true);
+  expect(store.historyWindowFull).toBe(true);
+  await store.olderHistory();
+  expect(get).toHaveBeenLastCalledWith("deployments/?limit=50&service_id=1&before_id=102");
+  expect(store.historyIds).toEqual([101]);
+});
