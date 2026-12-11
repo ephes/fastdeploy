@@ -332,3 +332,48 @@ it('keeps the saved global depth when all services open before the replacement s
   expect(store.deployments[50].finished).toBeInstanceOf(Date);
   list.unmount();
 });
+
+it('pages past 200 runs with the selected service and drops the older window on filter change', async () => {
+  const pinia = createPinia();
+  const store = useDeployments(pinia);
+  const rows = Array.from({ length: 251 }, (_, i) => ({
+    id: 251 - i, service_id: 7, started: '2026-11-01T00:00:00Z', finished: null, user: 'fixture', origin: 'fixture',
+  }));
+  const get = vi.fn(async (url: string) => {
+    const params = new URL(url, 'https://fixture.test').searchParams;
+    if (params.get('service_id') !== '7') return [];
+    return rows.filter(r => r.id < Number(params.get('before_id') ?? Infinity)).slice(0, 50);
+  });
+  store.client = { get } as any;
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push('/deployments?serviceId=7');
+  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+  const click = async (label: string) => {
+    await list.findAll('button').find(button => button.text() === label)!.trigger('click');
+    await flushPromises();
+  };
+  try {
+    await flushPromises();
+    for (let i = 0; i < 3; i++) await click('Load more');
+    expect(list.findAll('tbody tr')).toHaveLength(200);
+    await click('Older runs');
+    expect(get).toHaveBeenLastCalledWith('deployments/?limit=50&service_id=7&before_id=52');
+    await click('Load more');
+    expect(list.findAll('tbody tr')).toHaveLength(51);
+    expect(list.find('a[aria-label="details for 1"]').exists()).toBe(true);
+    await click('Latest runs');
+    expect(list.find('a[aria-label="details for 251"]').exists()).toBe(true);
+    for (let i = 0; i < 3; i++) await click('Load more');
+    let finish!: (page: typeof rows) => void;
+    get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await click('Older runs');
+    await router.push('/deployments?serviceId=8');
+    finish(rows.slice(200, 250));
+    await flushPromises();
+    expect(store.historyIds).toEqual([]);
+    expect(store.historyWindowBeforeId).toBeNull();
+    expect(get).toHaveBeenLastCalledWith('deployments/?limit=50&service_id=8');
+  } finally {
+    list.unmount();
+  }
+});

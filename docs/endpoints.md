@@ -389,7 +389,7 @@ result of a finish, is kept when a later event carries none.
 The web UI keeps newer websocket updates and deletions when an older in-flight list
 response arrives. Logging out also invalidates pending list responses.
 
-The web UI initially loads 50 rows and offers **Load more**. Switching services
+The web UI initially loads 50 rows and offers **Load more**. At 200 rows, **Older runs** continues before the oldest visible deployment. **Latest runs** returns to the current deployments for that filter. Switching services
 starts a fresh history page. Events remain live during paging and logout discards
 pending pages. API consumers that previously expected the full history must now
 iterate pages; CLI deployment operations do not consume this history endpoint.

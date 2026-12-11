@@ -485,7 +485,7 @@ carry `Cache-Control: private, no-store` and `Vary: Authorization`. Public stati
 assets keep their normal cache policy.
 
 The browser retains at most 200 displayed history rows plus 100 inactive histories;
-select a service or refresh after reaching the load-more limit. Active deployments
+use **Older runs** at the limit to continue with the same filter. **Latest runs** returns to live history. Active deployments
 and the open detail are pinned. Evicted step histories reload from REST when a detail
 is revisited; an evicted deployment record reappears after selecting its service or
 refreshing history.

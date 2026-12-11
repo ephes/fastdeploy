@@ -418,3 +418,37 @@ it("retries the failed continuation cursor and resets retry when changing servic
     wrapper.unmount();
   }
 });
+
+it("reconnects at the historical cursor and discards its delayed reply after returning to live history", async () => {
+  const store = useDeployments();
+  const rows = Array.from({ length: 251 }, (_, i) => row(251 - i));
+  const get = vi.fn(async (url: string) => {
+    const before = new URL(url, "https://fixture.test").searchParams.get("before_id");
+    return rows.filter(r => !before || r.id < Number(before)).slice(0, 50);
+  });
+  store.client = { get } as any;
+  await store.openHistory(1);
+  for (let i = 0; i < 3; i++) await store.fetchDeployments(1, true);
+  expect(store.historyIds).toHaveLength(200);
+  // A new event displaces row 52. The next window must include it.
+  rows.unshift(row(252));
+  store.onMessage({ ...row(252), serviceId: 1 } as any);
+  await store.olderHistory();
+  expect(store.historyIds[0]).toBe(52);
+  await store.fetchDeployments(1, true);
+  expect(store.historyIds.at(-1)).toBe(1);
+  const ids = [...store.historyIds];
+  rows.unshift(row(253));
+  store.onMessage({ ...row(253), serviceId: 1 } as any);
+  expect(store.historyIds).toEqual(ids);
+  await store.restoreHistory(() => true);
+  expect(store.historyIds).toEqual(ids);
+  let finish!: (rows: ReturnType<typeof row>[]) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const pending = store.restoreHistory(() => true);
+  await store.openHistory(1);
+  finish(rows.filter(r => r.id < 53).slice(0, 50));
+  await pending;
+  expect(store.historyIds).toEqual(rows.slice(0, 50).map(r => r.id));
+  expect(store.historyError).toBe("");
+});
