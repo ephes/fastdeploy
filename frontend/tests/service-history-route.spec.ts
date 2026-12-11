@@ -347,9 +347,11 @@ it('pages past 200 runs with the selected service and drops the older window on 
   store.client = { get } as any;
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push('/deployments?serviceId=7');
-  const list = mount(DeploymentList, { global: { plugins: [pinia, router] } });
+  const list = mount(DeploymentList, { attachTo: document.body, global: { plugins: [pinia, router] } });
   const click = async (label: string) => {
-    await list.findAll('button').find(button => button.text() === label)!.trigger('click');
+    const button = list.findAll('button').find(button => button.text() === label)!;
+    button.element.focus();
+    await button.trigger('click');
     await flushPromises();
   };
   try {
@@ -357,11 +359,13 @@ it('pages past 200 runs with the selected service and drops the older window on 
     for (let i = 0; i < 3; i++) await click('Load more');
     expect(list.findAll('tbody tr')).toHaveLength(200);
     await click('Older runs');
+    expect(document.activeElement).toBe(list.get('h1').element);
     expect(get).toHaveBeenLastCalledWith('deployments/?limit=50&service_id=7&before_id=52');
     await click('Load more');
     expect(list.findAll('tbody tr')).toHaveLength(51);
     expect(list.find('a[aria-label="details for 1"]').exists()).toBe(true);
     await click('Latest runs');
+    expect(document.activeElement).toBe(list.get('h1').element);
     expect(list.find('a[aria-label="details for 251"]').exists()).toBe(true);
     for (let i = 0; i < 3; i++) await click('Load more');
     let finish!: (page: typeof rows) => void;

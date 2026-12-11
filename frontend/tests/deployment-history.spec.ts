@@ -419,7 +419,7 @@ it("retries the failed continuation cursor and resets retry when changing servic
   }
 });
 
-it("reconnects at the historical cursor and discards its delayed reply after returning to live history", async () => {
+it.each([1, undefined])("reconnects at the historical cursor and returns to live history (filter %s)", async serviceId => {
   const store = useDeployments();
   const rows = Array.from({ length: 251 }, (_, i) => row(251 - i));
   const get = vi.fn(async (url: string) => {
@@ -427,15 +427,15 @@ it("reconnects at the historical cursor and discards its delayed reply after ret
     return rows.filter(r => !before || r.id < Number(before)).slice(0, 50);
   });
   store.client = { get } as any;
-  await store.openHistory(1);
-  for (let i = 0; i < 3; i++) await store.fetchDeployments(1, true);
+  await store.openHistory(serviceId);
+  for (let i = 0; i < 3; i++) await store.fetchDeployments(serviceId, true);
   expect(store.historyIds).toHaveLength(200);
   // A new event displaces row 52. The next window must include it.
   rows.unshift(row(252));
   store.onMessage({ ...row(252), serviceId: 1 } as any);
   await store.olderHistory();
   expect(store.historyIds[0]).toBe(52);
-  await store.fetchDeployments(1, true);
+  await store.fetchDeployments(serviceId, true);
   expect(store.historyIds.at(-1)).toBe(1);
   const ids = [...store.historyIds];
   rows.unshift(row(253));
@@ -446,9 +446,14 @@ it("reconnects at the historical cursor and discards its delayed reply after ret
   let finish!: (rows: ReturnType<typeof row>[]) => void;
   get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const pending = store.restoreHistory(() => true);
-  await store.openHistory(1);
+  await store.openHistory(serviceId);
   finish(rows.filter(r => r.id < 53).slice(0, 50));
   await pending;
-  expect(store.historyIds).toEqual(rows.slice(0, 50).map(r => r.id));
+  const expectedDepth = serviceId === undefined ? 200 : 50;
+  expect(store.historyIds).toEqual(rows.slice(0, expectedDepth).map(r => r.id));
+  if (serviceId === undefined) {
+    expect(store.historyRecovery).toBeNull();
+    expect(store.globalHistoryPages).toBe(0);
+  }
   expect(store.historyError).toBe("");
 });
