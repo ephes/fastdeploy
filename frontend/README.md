@@ -97,8 +97,11 @@ else leads to the start page.
 Login uses labeled username/password fields with credential autocomplete. Enter in
 either field submits the form; one request runs at a time and failures are announced
 without clearing the inputs. Service details follow the current route and show
-loading/missing/error states; token results and errors from a former service are
-discarded. Fixed validation feedback stays on the current detail page, without leaking
+the last known details with a warning if a service refresh fails. Choose
+**Retry services** on that page to reload the inventory. This also works when
+the page has no cached service. A successful refresh shows the current details
+or “Service not found.” if the service is absent. Changing services clears
+token results and errors from the previous service. Fixed validation feedback stays on the current detail page, without leaking
 alerts back to the service list.
 Token success responses require `token_type: "bearer"` and a nonempty token string
 of at most 16 KiB using printable ASCII without spaces before display or deployment.

@@ -47,6 +47,10 @@ watch([serviceId, () => service.value?.id, () => service.value?.name], () => {
   pending.value = false;
 }, { flush: 'sync' });
 
+function retryServices() {
+  if (!serviceStore.servicesLoading) void serviceStore.fetchServices();
+}
+
 async function getServiceToken() {
   if (!service.value || pending.value || maxDays.value === null) return;
   const days = expirationInDays.value;
@@ -87,6 +91,13 @@ async function getServiceToken() {
         </p>
       </div>
     </div>
+    <div v-if="serviceStore.servicesError">
+      <p role="alert">
+        {{ serviceStore.servicesError }}
+        <span v-if="service">Showing the last known service details.</span>
+      </p>
+      <button type="button" @click="retryServices">Retry services</button>
+    </div>
     <p v-if="serviceStore.servicesLoading" role="status">Loading service…</p>
     <div v-else-if="service" class="panel token">
       <h2>Service token</h2>
@@ -121,8 +132,7 @@ async function getServiceToken() {
         <p class="muted hint">Copy it now. It disappears when you leave this page.</p>
       </div>
     </div>
-    <p v-else-if="serviceStore.servicesError" role="alert">{{ serviceStore.servicesError }}</p>
-    <p v-else class="notice">Service not found.</p>
+    <p v-else-if="!serviceStore.servicesError" class="notice">Service not found.</p>
   </div>
 </template>
 <style scoped>

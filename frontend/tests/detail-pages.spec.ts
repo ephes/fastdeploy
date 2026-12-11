@@ -100,6 +100,72 @@ it('reacts to late services and route changes and fences an old token response',
   wrapper.unmount();
 });
 
+it.each([false, true])('recovers from a failed inventory read on the detail page (cached: %s)', async (cached) => {
+  const page = await setup(ServiceDetail, '/services/1');
+  const store = useServices();
+  if (cached) store.services[1] = { id: 1, name: 'previous', data: {} };
+  const retry = deferred<unknown>();
+  const get = vi.fn().mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(retry.promise);
+  store.client = { get } as any;
+  await store.fetchServices();
+  const wrapper = page.mount();
+  expect(wrapper.get('[role="alert"]').text()).toContain('Could not load services');
+  expect(wrapper.text().includes('last known')).toBe(cached);
+  expect(wrapper.get('h1').text()).toBe(cached ? 'previous' : 'Service 1');
+  expect(wrapper.text()).not.toContain('Service not found');
+
+  const button = wrapper.get('button');
+  expect(button.text()).toBe('Retry services');
+  await Promise.all([button.trigger('click'), button.trigger('click')]);
+  expect(get.mock.calls).toEqual([['services/'], ['services/']]);
+  expect(wrapper.text()).toContain('Loading service');
+  retry.resolve([{ id: 1, name: 'current', data: {} }]);
+  await flushPromises();
+  expect(wrapper.get('h1').text()).toBe('current');
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  wrapper.unmount();
+});
+
+it('removes a cached service after retry confirms it is absent', async () => {
+  const page = await setup(ServiceDetail, '/services/1');
+  const store = useServices();
+  store.services[1] = { id: 1, name: 'previous', data: {} };
+  store.client = { get: vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]) } as any;
+  await store.fetchServices();
+  const wrapper = page.mount();
+  await wrapper.get('button').trigger('click');
+  await flushPromises();
+  expect(wrapper.text()).toContain('Service not found');
+  expect(wrapper.text()).not.toContain('previous');
+  expect(wrapper.find('form').exists()).toBe(false);
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  wrapper.unmount();
+});
+
+it('shows the current route and clears the previous token when navigating during a retry', async () => {
+  const page = await setup(ServiceDetail, '/services/1');
+  const store = useServices();
+  store.services[1] = { id: 1, name: 'first', data: {} };
+  const retry = deferred<unknown>();
+  const get = vi.fn().mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(retry.promise);
+  store.client = { get } as any;
+  vi.spyOn(store, 'fetchServiceToken').mockResolvedValue('first-token');
+  const wrapper = page.mount();
+  await flushPromises();
+  await wrapper.get('form').trigger('submit');
+  await flushPromises();
+  expect(wrapper.get('pre').text()).toBe('first-token');
+  await store.fetchServices();
+  await wrapper.get('button').trigger('click');
+  await page.router.push('/services/2');
+  retry.resolve([{ id: 1, name: 'first', data: {} }, { id: 2, name: 'second', data: {} }]);
+  await flushPromises();
+  expect(wrapper.get('h1').text()).toBe('second');
+  expect(wrapper.find('pre').exists()).toBe(false);
+  expect(get).toHaveBeenCalledTimes(2);
+  wrapper.unmount();
+});
+
 it('retires pending and displayed tokens when the service changes at the same route', async () => {
   const page = await setup(ServiceDetail, '/services/1');
   const store = useServices();

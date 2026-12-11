@@ -133,6 +133,7 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Service detail pages now identify cached details after a failed refresh and offer **Retry services**, including when opened without cached details.
 - Local development startup now explains when `pg_isready` cannot run and stops if the PostgreSQL listener check fails.
 - Deployment history flags invalid or repeated service filters and offers **Show all services**.
   Stale rows and paging controls stay hidden until a valid history is selected.
