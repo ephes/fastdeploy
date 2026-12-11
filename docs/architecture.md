@@ -906,9 +906,7 @@ its last row. An authoritative omission evicts the cached deployment and its ste
 inventory, invalidating any step refresh for that inventory. An omitted row for
 the open detail leaves the list but keeps its cached deployment and steps.
 
-Browser history retains a window of at most 200 displayed deployments. Further
-load-more requests show a limit message; refresh or select a service to start a new
-window. Up to 100 additional inactive deployment histories and 100 unpinned step
+Browser history retains a window of at most 200 displayed deployments. At the limit, **Older runs** opens a window before the oldest displayed ID with the same service filter. Reconnect restores that window from its original cursor. Live events update cached records without adding rows to a historical window. **Latest runs** reloads the newest page. Up to 100 additional inactive deployment histories and 100 unpinned step
 histories are retained. Active deployments, the history window and the open detail
 are pinned. Leaving detail releases its pin. Inactive step histories exceeding
 1,000 deleted-step markers or 1,000 steps are evicted as a unit, together

@@ -76,7 +76,8 @@ it('refuses further history pages at the display budget before HTTP work', async
   for (let n = 0; n < 5; n++) await store.fetchDeployments(undefined, true);
   expect(store.historyIds).toHaveLength(200);
   expect(get).toHaveBeenCalledTimes(4);
-  expect(store.historyError).toContain('limit');
+  expect(store.historyWindowFull).toBe(true);
+  expect(store.historyError).toBe('');
 });
 
 it('counts progress without invoking detail sorting or allocating entry arrays', () => {

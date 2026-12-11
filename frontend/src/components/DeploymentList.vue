@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router';
-import { computed, onUnmounted, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 
 import { POSTGRES_INTEGER_MAX, useDeployments } from '../stores/deployment';
 import { useServices } from '../stores/service';
@@ -24,6 +24,12 @@ const serviceId = computed(() => {
 });
 watch(serviceId, (id) => { void deploymentStore.openHistory(id); }, { immediate: true });
 onUnmounted(() => { void deploymentStore.leaveHistory(); });
+const heading = ref<HTMLHeadingElement | null>(null);
+function changeWindow(older: boolean) {
+  if (older) void deploymentStore.olderHistory();
+  else void deploymentStore.openHistory(serviceId.value);
+  heading.value?.focus();
+}
 const stepStore = useSteps();
 /** Steps cannot change a final result; only rows without one look at live steps. */
 const isFinal = (deployment: Deployment) => deployment.result === 'failed' || (!!deployment.finished && !!deployment.result);
@@ -39,7 +45,7 @@ const badges = computed(() => new Map(deploymentStore.historyDeployments.map((de
   <div>
     <div class="page-head">
       <div>
-        <h1>Deployments</h1>
+        <h1 ref="heading" tabindex="-1">Deployments</h1>
         <p v-if="serviceId === null" class="sub" role="alert">
           Invalid service filter.
           <router-link :to="{ name: 'deployment-list' }">Show all services</router-link>
@@ -82,15 +88,20 @@ const badges = computed(() => new Map(deploymentStore.historyDeployments.map((de
         </tr></tbody>
       </table>
       <p v-if="!deploymentStore.historyDeployments.length && !deploymentStore.historyLoading && !deploymentStore.historyError"
-        class="empty muted">No deployments yet.</p>
+        class="empty muted">{{ deploymentStore.historyWindowBeforeId === null ? 'No deployments yet.' : 'No older runs.' }}</p>
     </div>
     <div v-if="serviceId !== null" class="more">
       <p v-if="deploymentStore.historyError" role="alert">{{ deploymentStore.historyError }}</p>
       <button v-if="deploymentStore.historyError" :disabled="deploymentStore.historyLoading"
         @click="deploymentStore.retryHistory()">Retry history</button>
+      <button v-else-if="deploymentStore.historyHasMore && deploymentStore.historyWindowFull"
+        :disabled="deploymentStore.historyLoading" @click="changeWindow(true)">Older runs</button>
       <button v-else-if="deploymentStore.historyHasMore" :disabled="deploymentStore.historyLoading"
         @click="deploymentStore.fetchDeployments(serviceId, true)">
         {{ deploymentStore.historyLoading ? 'Loading…' : 'Load more' }}
+      </button>
+      <button v-if="deploymentStore.historyWindowBeforeId !== null" @click="changeWindow(false)">
+        Latest runs
       </button>
     </div>
   </div>

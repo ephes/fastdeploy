@@ -32,6 +32,7 @@ Upgrading an installation from `0378583` (installed before every change below ex
   deployment. API consumers must page with descending `before_id` until a short or empty page.
 
 ### Added
+- Deployment history can page past 200 runs with the current service filter and return to the newest runs. New deployments leave older windows in place.
 - Deployment details list failed steps in timeline order. Selecting a link focuses the step and pauses live scrolling.
 - A refused deployment start links to the running deployment or, for an orphan backlog, to the affected service’s history.
 - The Services page can filter loaded services by name and shows the number of matches.

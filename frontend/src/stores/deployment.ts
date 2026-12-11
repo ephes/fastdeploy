@@ -54,6 +54,8 @@ export const useDeployments = defineStore("deployments", {
       /** Depth of the global window when another filter replaced it, restored by a pending recovery. */
       globalHistoryPages: 0,
       historyRestorePages: null as number | null,
+      /** Exclusive upper bound of a historical window, also used to replay it on reconnect. */
+      historyWindowBeforeId: null as number | null,
       historyBeforeId: null as number | null,
       /** Undefined selects all services. Null suspends history for an invalid route filter. */
       historyServiceId: undefined as number | undefined | null,
@@ -66,6 +68,7 @@ export const useDeployments = defineStore("deployments", {
     };
   },
   getters: {
+    historyWindowFull: (state) => state.historyIds.length >= MAX_HISTORY_ROWS,
     historyDeployments: (state): Deployment[] => state.historyIds
       .map((id) => state.deployments[id])
       .filter((deployment) => !!deployment && (state.historyServiceId === undefined || deployment.serviceId === state.historyServiceId))
@@ -165,7 +168,12 @@ export const useDeployments = defineStore("deployments", {
     },
     pruneHistory() {
       // The displayed window is finite even when live events keep arriving.
+      const clipped = this.historyIds.length > MAX_HISTORY_ROWS;
       this.historyIds = this.historyIds.sort((a, b) => b - a).slice(0, MAX_HISTORY_ROWS);
+      if (clipped) {
+        this.historyBeforeId = this.historyIds[MAX_HISTORY_ROWS - 1];
+        this.historyHasMore = true;
+      }
       const pinned = this.pinnedIds();
       const inactive = Object.keys(this.deployments).map(Number).filter(id => !pinned.has(id));
       for (const id of inactive.slice(0, Math.max(0, inactive.length - 100))) {
@@ -320,6 +328,7 @@ export const useDeployments = defineStore("deployments", {
       }
       this.historyGeneration++;
       this.historyServiceId = serviceId;
+      this.historyWindowBeforeId = null;
       this.historyIds = [];
       this.historyBeforeId = null;
       this.historyHasMore = false;
@@ -330,6 +339,7 @@ export const useDeployments = defineStore("deployments", {
     },
     openHistory(serviceId: number | undefined | null) {
       this.selectHistory(serviceId);
+      this.resetHistoryWindow(null);
       if (serviceId === null) return;
       const recovery = this.historyRecovery;
       if (serviceId === undefined && recovery?.ownsRefresh()) return this.restoreHistory(recovery.ownsRefresh);
@@ -337,9 +347,27 @@ export const useDeployments = defineStore("deployments", {
       if (serviceId === undefined && !recovery) this.globalHistoryPages = 0;
       return this.fetchDeployments(serviceId);
     },
+    resetHistoryWindow(beforeId: number | null) {
+      if (beforeId === this.historyWindowBeforeId) return;
+      this.historyWindowBeforeId = beforeId;
+      this.historyBeforeId = null;
+      this.historyIds = [];
+      this.historyRestorePages = null;
+    },
+    olderHistory() {
+      if (this.historyServiceId === null || this.historyLoading || !this.historyWindowFull || !this.historyHasMore) return;
+      if (this.historyServiceId === undefined && this.historyWindowBeforeId === null) {
+        this.globalHistoryPages = MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE;
+      }
+      this.resetHistoryWindow(this.historyIds[MAX_HISTORY_ROWS - 1]);
+      return this.fetchDeployments(this.historyServiceId);
+    },
     /** The shared cache is the global window: return to it and finish a deferred global recovery. */
     leaveHistory() {
-      if (this.historyServiceId === undefined) return;
+      if (this.historyServiceId === undefined) {
+        if (this.historyWindowBeforeId !== null) return this.openHistory(undefined);
+        return;
+      }
       this.selectHistory(undefined);
       const recovery = this.historyRecovery;
       if (recovery?.ownsRefresh()) return this.restoreHistory(recovery.ownsRefresh);
@@ -354,7 +382,7 @@ export const useDeployments = defineStore("deployments", {
       const serviceId = this.historyServiceId;
       if (serviceId === null) return;
       const pages = Math.min(MAX_HISTORY_ROWS / HISTORY_PAGE_SIZE, Math.max(1, this.historyRestorePages ?? 0,
-        Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE), serviceId === undefined ? this.globalHistoryPages : 0));
+        Math.ceil(this.historyIds.length / HISTORY_PAGE_SIZE), serviceId === undefined && this.historyWindowBeforeId === null ? this.globalHistoryPages : 0));
       const firstPage = this.fetchDeployments(serviceId, false, ownsRefresh);
       const generation = this.historyGeneration;
       this.historyRestorePages = pages;
@@ -365,7 +393,7 @@ export const useDeployments = defineStore("deployments", {
       }
       if (isCurrent() && !this.historyError) {
         this.historyRestorePages = null;
-        if (serviceId === undefined && this.historyRecovery === recovery) {
+        if (serviceId === undefined && this.historyWindowBeforeId === null && this.historyRecovery === recovery) {
           this.historyRecovery = null;
           this.globalHistoryPages = 0;
         }
@@ -373,15 +401,12 @@ export const useDeployments = defineStore("deployments", {
     },
     retryHistory() {
       if (this.historyServiceId === null || this.historyLoading || !this.historyError) return;
+      if (this.historyRetryAppend && this.historyWindowFull) return this.olderHistory();
       return this.fetchDeployments(this.historyServiceId, this.historyRetryAppend);
     },
     /** Replace the history window or append one bounded page. */
     async fetchDeployments(serviceId?: number, loadMore = false, ownsRefresh: () => boolean = () => true) {
-      if (loadMore && (this.historyLoading || !this.historyHasMore)) return;
-      if (loadMore && this.historyIds.length >= MAX_HISTORY_ROWS) {
-        this.historyError = "History limit reached. Select a service or refresh history.";
-        return;
-      }
+      if (loadMore && (this.historyLoading || !this.historyHasMore || this.historyWindowFull)) return;
       const isCurrentSession = rememberSession();
       if (!loadMore) {
         this.historyGeneration++;
@@ -407,7 +432,7 @@ export const useDeployments = defineStore("deployments", {
       this.historyLoading = true;
       this.historyError = "";
       this.historyRetryAppend = false;
-      const beforeId = loadMore ? this.historyBeforeId : null;
+      const beforeId = loadMore ? this.historyBeforeId : this.historyWindowBeforeId;
       const params = new URLSearchParams({ limit: String(HISTORY_PAGE_SIZE) });
       if (requestedServiceId !== undefined) params.set("service_id", String(requestedServiceId));
       if (beforeId !== null) params.set("before_id", String(beforeId));
@@ -417,6 +442,8 @@ export const useDeployments = defineStore("deployments", {
           reportFailure();
           return;
         }
+        // Live rows filled the window meanwhile and moved its cursor; this page continues the old one.
+        if (loadMore && this.historyBeforeId !== beforeId) return;
         const deployments = deploymentPage(response, requestedServiceId, beforeId);
         const historyIds = new Set(this.historyIds);
         if (!loadMore) {
@@ -452,7 +479,6 @@ export const useDeployments = defineStore("deployments", {
           if (this.deployments[deployment.id]) historyIds.add(deployment.id);
         }
         this.historyIds = [...historyIds];
-        this.pruneHistory();
         // Advance using the server page even when an event deleted its last row.
         if (deployments.length) this.historyBeforeId = deployments[deployments.length - 1].id;
         this.historyHasMore = deployments.length === HISTORY_PAGE_SIZE;
@@ -461,6 +487,7 @@ export const useDeployments = defineStore("deployments", {
           const oldestId = this.historyBeforeId;
           this.historyIds = this.historyIds.filter((id) => id >= oldestId);
         }
+        this.pruneHistory();
       } catch {
         reportFailure();
       } finally {
@@ -510,7 +537,8 @@ export const useDeployments = defineStore("deployments", {
           // A delayed start or a (repeated) finish event keeps a result that still holds.
           const admitted = this.withLastingResult(this.withRetiredFinish(deployment));
           this.deployments[deployment.id] = admitted;
-          if ((this.historyServiceId === undefined || deployment.serviceId === this.historyServiceId)
+          if (this.historyWindowBeforeId === null
+              && (this.historyServiceId === undefined || deployment.serviceId === this.historyServiceId)
               && (this.historyBeforeId === null || deployment.id > this.historyBeforeId)
               && !this.historyIds.includes(deployment.id)) {
             this.historyIds.push(deployment.id);

@@ -418,3 +418,69 @@ it("retries the failed continuation cursor and resets retry when changing servic
     wrapper.unmount();
   }
 });
+
+it.each([1, undefined])("reconnects at the historical cursor and returns to live history (filter %s)", async serviceId => {
+  const store = useDeployments();
+  const rows = Array.from({ length: 251 }, (_, i) => row(251 - i));
+  const get = vi.fn(async (url: string) => {
+    const before = new URL(url, "https://fixture.test").searchParams.get("before_id");
+    return rows.filter(r => !before || r.id < Number(before)).slice(0, 50);
+  });
+  store.client = { get } as any;
+  await store.openHistory(serviceId);
+  for (let i = 0; i < 3; i++) await store.fetchDeployments(serviceId, true);
+  expect(store.historyIds).toHaveLength(200);
+  // A new event displaces row 52. The next window must include it.
+  rows.unshift(row(252));
+  store.onMessage({ ...row(252), serviceId: 1 } as any);
+  await store.olderHistory();
+  expect(store.historyIds[0]).toBe(52);
+  await store.fetchDeployments(serviceId, true);
+  expect(store.historyIds.at(-1)).toBe(1);
+  const ids = [...store.historyIds];
+  rows.unshift(row(253));
+  store.onMessage({ ...row(253), serviceId: 1 } as any);
+  expect(store.historyIds).toEqual(ids);
+  await store.restoreHistory(() => true);
+  expect(store.historyIds).toEqual(ids);
+  let finish!: (rows: ReturnType<typeof row>[]) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const pending = store.restoreHistory(() => true);
+  await store.openHistory(serviceId);
+  finish(rows.filter(r => r.id < 53).slice(0, 50));
+  await pending;
+  const expectedDepth = serviceId === undefined ? 200 : 50;
+  expect(store.historyIds).toEqual(rows.slice(0, expectedDepth).map(r => r.id));
+  if (serviceId === undefined) {
+    expect(store.historyRecovery).toBeNull();
+    expect(store.globalHistoryPages).toBe(0);
+  }
+  expect(store.historyError).toBe("");
+});
+
+it("keeps older runs reachable when live rows fill the window during load more", async () => {
+  const store = useDeployments();
+  const pages = [0, 1, 2].map(n => Array.from({ length: 50 }, (_, i) => row(250 - 50 * n - i)));
+  let respond!: (rows: unknown[]) => void;
+  const get = vi.fn()
+    .mockResolvedValueOnce(pages[0]).mockResolvedValueOnce(pages[1]).mockResolvedValueOnce(pages[2])
+    .mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }))
+    .mockResolvedValueOnce([row(101)]);
+  store.client = { get } as any;
+  await store.openHistory(1);
+  await store.fetchDeployments(1, true);
+  await store.fetchDeployments(1, true);
+  expect(store.historyIds).toHaveLength(150);
+  const pending = store.fetchDeployments(1, true);
+  expect(get).toHaveBeenLastCalledWith("deployments/?limit=50&service_id=1&before_id=101");
+  for (let id = 251; id <= 301; id++) store.onMessage({ ...row(id), serviceId: 1 } as any);
+  expect(store.historyBeforeId).toBe(102);
+  respond([]);
+  await pending;
+  expect(store.historyIds).toHaveLength(200);
+  expect(store.historyHasMore).toBe(true);
+  expect(store.historyWindowFull).toBe(true);
+  await store.olderHistory();
+  expect(get).toHaveBeenLastCalledWith("deployments/?limit=50&service_id=1&before_id=102");
+  expect(store.historyIds).toEqual([101]);
+});
