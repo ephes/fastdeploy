@@ -1,12 +1,15 @@
 """Smoke checks for the JSON contracts in a frozen runtime install."""
 
 import json
+import re
 from datetime import datetime, timezone
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import requires
+from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+import tomllib
 from httpx import ASGITransport, AsyncClient
 
 from deploy.adapters.websocket import ConnectionManager
@@ -15,8 +18,14 @@ from deploy.entrypoints.fastapi_app import app
 
 
 def test_runtime_omits_orjson() -> None:
-    with pytest.raises(PackageNotFoundError):
-        version("orjson")
+    # Check the declared and locked dependencies, not the local environment,
+    # which can keep packages from earlier installs.
+    declared = {
+        re.split(r"[\s<>=!~;\[(]", requirement, maxsplit=1)[0].lower() for requirement in requires("fastdeploy") or []
+    }
+    assert "orjson" not in declared
+    lock = tomllib.loads((Path(__file__).parents[2] / "uv.lock").read_text(encoding="utf-8"))
+    assert "orjson" not in {package["name"] for package in lock["package"]}
 
 
 @pytest.mark.asyncio
