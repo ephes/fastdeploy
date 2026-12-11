@@ -100,7 +100,7 @@ without clearing the inputs. Service details follow the current route and show
 the last known details with a warning if a service refresh fails. Choose
 **Retry services** on that page to reload the inventory. This also works when
 the page has no cached service. If the retry fails again, keyboard focus returns
-to the button. A successful refresh shows the current details
+to the button unless it moved to another control during the retry. A successful refresh shows the current details
 or “Service not found.” if the service is absent. Changing services clears
 token results and errors from the previous service. Fixed validation feedback stays on the current detail page, without leaking
 alerts back to the service list.
