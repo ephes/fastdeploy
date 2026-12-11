@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useSettings } from '../stores/config';
 import { useServices } from '../stores/service';
@@ -47,8 +47,17 @@ watch([serviceId, () => service.value?.id, () => service.value?.name], () => {
   pending.value = false;
 }, { flush: 'sync' });
 
-function retryServices() {
-  if (!serviceStore.servicesLoading) void serviceStore.fetchServices();
+const retryButton = ref<HTMLButtonElement | null>(null);
+
+async function retryServices() {
+  if (serviceStore.servicesLoading) return;
+  const outcome = await serviceStore.fetchServices();
+  if (outcome !== 'failed') return;
+  await nextTick();
+  // The button leaves the page during the request; after another failure give
+  // it focus back unless focus moved elsewhere meanwhile.
+  const active = document.activeElement;
+  if (!active || active === document.body) retryButton.value?.focus();
 }
 
 async function getServiceToken() {
@@ -96,7 +105,7 @@ async function getServiceToken() {
         {{ serviceStore.servicesError }}
         <span v-if="service">Showing the last known service details.</span>
       </p>
-      <button type="button" @click="retryServices">Retry services</button>
+      <button ref="retryButton" type="button" @click="retryServices">Retry services</button>
     </div>
     <p v-if="serviceStore.servicesLoading" role="status">Loading service…</p>
     <div v-else-if="service" class="panel token">

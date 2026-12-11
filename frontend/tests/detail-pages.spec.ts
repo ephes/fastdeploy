@@ -126,6 +126,40 @@ it.each([false, true])('recovers from a failed inventory read on the detail page
   wrapper.unmount();
 });
 
+it('returns focus to Retry services when the retry fails again, unless focus moved', async () => {
+  const page = await setup(ServiceDetail, '/services/1');
+  const store = useServices();
+  const second = deferred<unknown>();
+  const third = deferred<unknown>();
+  store.client = { get: vi.fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(third.promise) } as any;
+  await store.fetchServices();
+  const wrapper = page.mount({ attachTo: document.body });
+  try {
+    const retry = () => wrapper.get<HTMLButtonElement>('button');
+    retry().element.focus();
+    await retry().trigger('click');
+    expect(wrapper.find('button').exists()).toBe(false);
+    second.reject(new Error('offline'));
+    await flushPromises();
+    expect(document.activeElement).toBe(retry().element);
+
+    await retry().trigger('click');
+    const elsewhere = document.createElement('input');
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    third.reject(new Error('offline'));
+    await flushPromises();
+    expect(retry().text()).toBe('Retry services');
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  } finally {
+    wrapper.unmount();
+  }
+});
+
 it('removes a cached service after retry confirms it is absent', async () => {
   const page = await setup(ServiceDetail, '/services/1');
   const store = useServices();
