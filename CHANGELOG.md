@@ -90,6 +90,14 @@ Upgrading an installation from `0378583` (installed before every change below ex
   says so instead of "not found".
 
 ### Changed
+- Python 3.15 readiness (production moves to CPython 3.15.3): the lock takes releases with
+  CPython 3.15 wheels of asyncpg (0.32.0), greenlet (3.5.6), httptools (0.9.0), MarkupSafe (3.0.4),
+  pydantic (2.14.4 with pydantic-core 2.50.5), PyYAML (6.0.4), rignore (0.8.1), uvloop (0.24.0) and
+  watchfiles (1.3.0), and for local development backrefs, cffi and rpds-py.
+- Playbook YAML merges keep the YAML merge rules with PyYAML 6.0.4: in `<<: [a, b]` the earlier
+  source wins again. PyYAML 6.0.4 lets the later one override it; the service loader now flattens
+  merges itself, as PyYAML 6.0.3 did (step names of such playbooks would otherwise change).
+  ansible-core (dev group only, not installed in production) runs with PyYAML 6.0.4's order.
 
 - The mypy pre-commit hook runs `just typecheck` with the locked project dependencies.
   The imperatively mapped ORM no longer requires the SQLAlchemy mypy plugin.

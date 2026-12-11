@@ -10,7 +10,7 @@ To install or update FastDeploy itself, run `just deploy-one fastdeploy` from th
 
 ## Requirements
 
-- Python 3.11.5+ (fully compatible with Python 3.14)
+- Python 3.11.5+ (fully compatible with Python 3.15; production runs 3.15.3)
 - PostgreSQL
 - Node.js and npm (for frontend development)
 - uv (for Python package management)
@@ -41,7 +41,7 @@ just dev            # Starts fastapi, frontend, docs, and PostgreSQL if needed
 
 ### Create a venv & activate it and install the dev requirements
 ```shell
-uv venv -p python3.13  # or python3.14, python3.12, python3.11
+uv venv -p python3.15  # or python3.14, python3.13, python3.12, python3.11
 source .venv/bin/activate  # or .venv/bin/activate.fish for fish shell
 uv sync
 ```

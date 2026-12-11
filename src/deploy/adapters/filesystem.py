@@ -225,13 +225,76 @@ class _UniqueKeySafeLoader(yaml.SafeLoader):
         if self.__dict__.get("_flattening_merge"):
             if any(key.tag == "tag:yaml.org,2002:merge" for key, _ in node.value):
                 self._meter_merge_work(node)
-            return super().flatten_mapping(node)
+            return self._flatten_merges(node)
         self._meter_merge_work(node)
         self.__dict__["_flattening_merge"] = True
         try:
-            return super().flatten_mapping(node)
+            return self._flatten_merges(node)
         finally:
             self.__dict__["_flattening_merge"] = False
+
+    def _flatten_merges(self, node):
+        # PyYAML 6.0.3's flatten_mapping, kept here because 6.0.4 (the first
+        # release with CPython 3.15 wheels) lets a later source of
+        # ``<<: [a, b]`` override an earlier one, against the YAML merge rules.
+        # Earlier sources win: their pairs come last, and the last pair wins.
+        #
+        # Adapted from PyYAML 6.0.3 (yaml/constructor.py), MIT license:
+        # Copyright (c) 2017-2021 Ingy döt Net
+        # Copyright (c) 2006-2016 Kirill Simonov
+        # Permission is hereby granted, free of charge, to any person obtaining a
+        # copy of this software and associated documentation files (the
+        # "Software"), to deal in the Software without restriction, including
+        # without limitation the rights to use, copy, modify, merge, publish,
+        # distribute, sublicense, and/or sell copies of the Software, and to
+        # permit persons to whom the Software is furnished to do so, subject to
+        # the following conditions:
+        # The above copyright notice and this permission notice shall be
+        # included in all copies or substantial portions of the Software.
+        # THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+        # EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+        # MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+        # IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+        # CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+        # TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+        # SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+        merge = []
+        index = 0
+        while index < len(node.value):
+            key_node, value_node = node.value[index]
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                del node.value[index]
+                if isinstance(value_node, yaml.MappingNode):
+                    self.flatten_mapping(value_node)
+                    merge.extend(value_node.value)
+                elif isinstance(value_node, yaml.SequenceNode):
+                    submerge = []
+                    for subnode in value_node.value:
+                        if not isinstance(subnode, yaml.MappingNode):
+                            raise yaml.constructor.ConstructorError(
+                                "while constructing a mapping",
+                                node.start_mark,
+                                f"expected a mapping for merging, but found {subnode.id}",
+                                subnode.start_mark,
+                            )
+                        self.flatten_mapping(subnode)
+                        submerge.append(subnode.value)
+                    for value in reversed(submerge):
+                        merge.extend(value)
+                else:
+                    raise yaml.constructor.ConstructorError(
+                        "while constructing a mapping",
+                        node.start_mark,
+                        f"expected a mapping or list of mappings for merging, but found {value_node.id}",
+                        value_node.start_mark,
+                    )
+            elif key_node.tag == "tag:yaml.org,2002:value":
+                key_node.tag = "tag:yaml.org,2002:str"
+                index += 1
+            else:
+                index += 1
+        if merge:
+            node.value = merge + node.value
 
     def _check_mapping_keys(self, node):
         # Aliases share nodes; check each node once so merge chains of aliases stay linear.

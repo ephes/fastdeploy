@@ -232,8 +232,8 @@ def validate_result_depth(value: Any, depth: int = 0) -> None:
 
 RetryAttempts = Annotated[int, Field(ge=1, le=RETRY_MAX_ATTEMPTS)]
 RetryBackoff = Annotated[float, Field(ge=0, le=RETRY_MAX_BACKOFF_SECONDS, allow_inf_nan=False)]
-retry_attempts_adapter = TypeAdapter(RetryAttempts)
-retry_backoff_adapter = TypeAdapter(RetryBackoff)
+retry_attempts_adapter: TypeAdapter[int] = TypeAdapter(RetryAttempts)
+retry_backoff_adapter: TypeAdapter[float] = TypeAdapter(RetryBackoff)
 
 
 class DeployTask(BaseSettings):

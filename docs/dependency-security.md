@@ -69,7 +69,7 @@ the development group.
 The fixed dnspython (2.9.0+), filelock (4.2.1+) and Tornado (6.6+) releases
 require Python 3.11+, and there is no patched 3.10 release of any of them.
 Python 3.10 reached end of life in October 2026, and no FastDeploy deployment or
-CI job uses it (production runs 3.14, CI 3.13). That refresh raised
+CI job uses it (production ran 3.14 then and runs 3.15.3 since 2026-12-11, CI 3.13). That refresh raised
 `requires-python` to `>=3.11` (now `>=3.11.5`, as above). Only these packages and
 the versions their resolver requires (distlib 0.4.4 and packaging 26.3 for virtualenv) were refreshed; the 3.10-only lock
 forks (async-timeout, backports-asyncio-runner, exceptiongroup, tomli, ipython
