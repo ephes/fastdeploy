@@ -36,7 +36,8 @@ Based on codebase analysis, fastDeploy's current SSH authentication approach is 
    - SSH_AUTH_SOCK environment variable passed through if available
    - Relies on host system SSH configuration
 
-4. **Security Guidelines** (`CLAUDE.md:116-119`):
+4. **Security Guidelines** (`CLAUDE.md:116-119` at review time; the agent instructions now live in
+   `AGENTS.md`, which says that fastDeploy stores no SSH keys):
    - fastDeploy manages root SSH keys for target systems
    - Never expose or log SSH keys
    - Use secure storage for credentials
