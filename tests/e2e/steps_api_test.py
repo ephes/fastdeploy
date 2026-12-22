@@ -142,8 +142,14 @@ async def test_process_step_repeated_report(app, uow, step_result, publisher, va
 
 @pytest.mark.db("in_memory")
 @pytest.mark.parametrize(
-    "conflict, expected_status, detail",
-    [(True, 409, "Step was already reported with a different result"), (False, 400, "Something went wrong")],
+    "error_type, expected_status, detail",
+    [
+        (model.StepReportConflict, 409, "Step was already reported with a different result"),
+        # refused by the domain model: permanent
+        (ValueError, 400, "Something went wrong"),
+        # unexpected, for example a lost database connection: the deploy task repeats the report
+        (ConnectionError, 500, "Something went wrong"),
+    ],
 )
 async def test_step_report_error_survives_logging_failure(
     app,
@@ -153,14 +159,14 @@ async def test_step_report_error_survives_logging_failure(
     valid_deploy_token_in_db,
     monkeypatch,
     caplog,
-    conflict,
+    error_type,
     expected_status,
     detail,
 ):
     error = (
         model.StepReportConflict(deployment_id=deployment_in_db.id, name=step_result.name)
-        if conflict
-        else ValueError("synthetic report rejection")
+        if error_type is model.StepReportConflict
+        else error_type("synthetic report rejection")
     )
     monkeypatch.setitem(bus.command_handlers, commands.ProcessStep, AsyncMock(side_effect=error))
     handler = logging.Handler()
@@ -228,6 +234,24 @@ async def test_process_step_rejects_oversized_fields(
     assert f"at most {limit} characters" in error["msg"]
     # nothing was stored or broadcast
     assert publisher.events == []
+    async with uow:
+        assert await uow.steps.list() == []
+
+
+@pytest.mark.parametrize("field", ["message", "name"])
+async def test_process_step_rejects_nul_characters(field, app, uow, step_result, valid_deploy_token_in_db):
+    """PostgreSQL cannot store them, so repeating the report would not help."""
+    payload = json.loads(step_result.model_dump_json()) | {field: "before\x00after"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            app.url_path_for("process_step_result"),
+            json=payload,
+            headers={"authorization": f"Bearer {valid_deploy_token_in_db}"},
+        )
+
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", field]
     async with uow:
         assert await uow.steps.list() == []
 

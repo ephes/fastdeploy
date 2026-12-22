@@ -15,8 +15,8 @@
   that holds a `SELECT ... FOR UPDATE` row lock on the service, so concurrent starts for the same
   service yield exactly one deployment (also across multiple API worker processes). Orphaned
   deployments of the service do not block and are finished as failed as part of a successful start (a
-  rejected start changes nothing); deployments older than the deployment token
-  lifetime do not block. Rejected requests are not queued: callers must retry.
+  rejected start changes nothing); deployments older than the runtime limit plus the
+  finalization allowance do not block. Rejected requests are not queued: callers must retry.
 - **Still open:** global worker pool, per-user rate limiting, FIFO queue and retries (Phase 1.1 and
   Phase 2 below).
 

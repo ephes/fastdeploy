@@ -621,6 +621,21 @@ async def test_finish_step_coerces_error_message_to_text(error_message, expected
     assert task.client.post_calls[0]["message"] == expected
 
 
+@pytest.mark.parametrize("field", ["message", "error_message"])
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("output with \x00 in it", "output with \ufffd in it"),
+        (b"caf\xe9".decode("utf-8", "surrogateescape"), "caf\ufffd"),
+        ("umlaut \u00e4 and \U0001f600", "umlaut \u00e4 and \U0001f600"),
+    ],
+)
+async def test_finish_step_replaces_characters_the_api_cannot_store(field, text, expected, task):
+    assert await task.finish_step({"name": "foo", "state": "success", field: text})
+
+    assert task.client.post_calls[0]["message"] == expected
+
+
 class RawDeployProc(DeployProc):
     async def readline(self):
         return self._stdout_lines.pop(0)

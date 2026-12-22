@@ -468,6 +468,60 @@ async def test_unconfirmed_group_cleanup_cannot_finish_successfully(task, run_ch
     finish.assert_awaited_once()
 
 
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_script_that_cannot_be_stopped_keeps_a_reader_after_the_runtime_limit(
+    task, run_child, tmp_path, monkeypatch, cancel
+):
+    """
+    sudo runs the script as another user, so it cannot be signalled. It must not
+    die from a broken pipe in the middle of its work when the task gives up.
+    """
+    monkeypatch.setattr(tasks, "DEPLOY_STOP_TIMEOUT", 0.05)
+    task.deployment_max_runtime_seconds = 0.5
+    run_child(
+        """
+        import json, os, sys, time
+        out = sys.argv[1]
+        try:
+            for i in range(15):
+                print(json.dumps({"name": f"s{i}", "state": "running"}), "x" * 100_000, flush=True)
+                time.sleep(0.1)
+            result = "completed"
+        except BaseException as error:
+            result = type(error).__name__
+        with open(os.path.join(out, "result"), "w") as f:
+            f.write(result)
+        """
+    )
+    at_finish = []
+
+    async def finish(self):
+        at_finish.append((tmp_path / "result").exists())
+
+    with (
+        patch.object(tasks.os, "killpg", side_effect=PermissionError("not permitted")),
+        patch.object(DeployTask, "finish_deployment", finish),
+    ):
+        running = asyncio.create_task(task.run_deploy())
+        if cancel:
+            await asyncio.sleep(0.2)
+            running.cancel()
+            # a cancelled task does not wait for the script
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(running, timeout=10)
+        else:
+            with pytest.raises(RuntimeError, match="runtime limit"):
+                await asyncio.wait_for(running, timeout=20)
+
+    # the failure is reported at once, not only when the script has ended
+    assert at_finish == [False]
+    failure = task.client.posted[-1]
+    assert failure["name"] == "failed step"
+    assert failure["message"].endswith("; the script could not be stopped and may still be running")
+    if not cancel:
+        assert (tmp_path / "result").read_text() == "completed"
+
+
 # --- the deploy command is an argument list, not a shell command line ---
 
 

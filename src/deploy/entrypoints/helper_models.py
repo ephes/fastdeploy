@@ -46,6 +46,14 @@ class StepResult(StepBase):
     def validate_started(cls, value: datetime) -> datetime:
         return admitted_step_start(value)
 
+    @field_validator("name", "message")
+    @classmethod
+    def refuse_nul(cls, value: str) -> str:
+        # PostgreSQL cannot store NUL characters in text columns.
+        if "\x00" in value:
+            raise ValueError("must not contain NUL characters")
+        return value
+
 
 class Deployment(BaseModel):
     id: int

@@ -142,6 +142,17 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- A successful run is no longer recorded as failed because of one lost database connection or an odd
+  character: `POST /steps/` answers unexpected failures with 500 instead of 400, so the deploy task
+  repeats the report (400 remains for reports the deployment refuses), and the task replaces NUL
+  characters and lone surrogates in step messages. The API rejects NUL characters with 422.
+- A deployment whose deploy task was killed blocks its service for the runtime limit plus the
+  finalization allowance (about 76 minutes by default) instead of the token lifetime (8 hours).
+- A deploy script that exceeds `DEPLOYMENT_MAX_RUNTIME_SECONDS` and cannot be stopped (it runs as
+  another user) keeps a reader for its output until it ends, so it no longer dies from a broken pipe
+  in the middle of a restore or rollback. The failure message says that it may still be running.
+- The documentation says that the systemd unit needs `KillMode=process`; without it a restart of
+  FastDeploy ends running deploy scripts.
 - Service detail pages now identify cached details after a failed refresh and offer **Retry services**, including when opened without cached details.
 - Local development startup now explains when `pg_isready` cannot run and stops if the PostgreSQL listener check fails.
 - Deployment history flags invalid or repeated service filters and offers **Show all services**.

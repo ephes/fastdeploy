@@ -134,7 +134,7 @@ FastDeploy also supports `DEPLOYMENT_ORPHAN_RECONCILE_DELAY_SECONDS` (default: `
 
 `ORIGINS` (default: empty) lists browser origins other than FastDeploy's own that may call the API with credentials (CORS), as a JSON list of exact `http(s)://host[:port]` values. The installed web interface is served by FastDeploy itself and needs no entry. Configure the real origin before deploying only if a frontend is hosted separately; local development origins such as `http://localhost:5173` belong in a development `.env` only.
 
-Deployments are single-flight per service: starting a deployment while the same service still has an active one returns `409 Conflict`. Other unfinished deployments that have reached the deployment token lifetime (`DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES`, default `480`) allow a new start.
+Deployments are single-flight per service: starting a deployment while the same service still has an active one returns `409 Conflict`. Other unfinished deployments that started longer ago than `DEPLOYMENT_MAX_RUNTIME_SECONDS + 2731` seconds (about 76 minutes with the default runtime) allow a new start: no live deploy task takes longer (see below).
 
 A start rechecks up to 50 orphan candidates and finishes eligible orphans on success. If it finds a 51st candidate, it refuses admission without changes. Open deployment history or call `GET /deployments/` with a user token to reconcile the backlog in batches, then retry. See [deployment admission](endpoints.md#post-deployments).
 
@@ -172,7 +172,15 @@ the API environment or `.env`. The launcher passes it to the detached task. The 
 deadline applies to silent and continuously producing scripts alike. On expiry, the
 owned process group is stopped, its secure config is removed and failure is reported
 before finishing. Cleanup and final failure/finish reports have their own bounded waits
-outside this deadline; it is separate from orphan reconciliation.
+outside this deadline; it is separate from orphan reconciliation. Set the limit above the
+longest time any registered script may take.
+
+A script that runs as another user (`SUDO_USER`) usually cannot be stopped by the task. The
+failure is then reported with the addition "the script could not be stopped and may still be
+running", and after finishing the deployment the task keeps reading and dropping the script's
+output until it ends. The script can therefore complete its work or its rollback instead of
+dying from a broken pipe at its next line of output. The finished deployment no longer blocks
+the next start, so check the host before starting the service again.
 
 At startup, `DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES * 60` must be at least
 `DEPLOYMENT_MAX_RUNTIME_SECONDS + 2731`. The allowance covers three 10-second
@@ -182,7 +190,7 @@ expiry rounding. The default runtime therefore requires at least a 76-minute
 deployment token; the default token remains 480 minutes. Shorter combinations
 refuse startup. Open-step deployments retain their single-flight protection
 through runtime and this finalization allowance, including admission and deletion
-checks. This bound covers the runner's permitted waits, not launch latency (API
+checks, and lose it afterwards even while the token is still valid. This bound covers the runner's permitted waits, not launch latency (API
 launch, interpreter start, sudo), unbounded OS scheduling or an external process it
 lacks permission to signal; leave some headroom above the minimum. The API passes
 `DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES` to the runner process along with the runtime,
@@ -244,6 +252,13 @@ the same retries.
 Connection errors and `5xx` responses are retried with
 exponential backoff (4 attempts per step, 6 for finishing the deployment, starting at 3 seconds), so a short API
 restart, for example while fastdeploy deploys itself, does not leave the deployment active.
+In step messages the task replaces NUL characters and lone surrogates (undecodable bytes of a file name, for
+example) with U+FFFD, because neither can be stored.
+
+This only works if the deploy task survives the restart. It has its own session, but it stays in the control group
+of the systemd service, and systemd's default `KillMode=control-group` ends every process in there when the service
+stops or restarts, including running deploy scripts. The unit must set `KillMode=process`. A deployment whose task
+was killed stays unfinished and blocks its service until it is stale.
 `DeployTask` retry configuration (`attempts`, `finish_attempts`, `sleep_on_fail`, or
 `ATTEMPTS`, `FINISH_ATTEMPTS`, `SLEEP_ON_FAIL` when invoking the task directly)
 is validated before the deployment script starts, and on assignment. Attempts must
@@ -268,7 +283,7 @@ leaves the report unacknowledged, and the runner logs the interruption. The orig
 takes precedence if finishing fails or is cancelled after a failed deploy. The runner logs interrupted finalization
 in that case. After a successful deploy, cancellation during finalization propagates to the caller.
 Without an acknowledged failed step, the deployment stays open and stops blocking new deployments once it is older
-than `DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES`.
+than `DEPLOYMENT_MAX_RUNTIME_SECONDS + 2731` seconds.
 If such a deployment has no running or pending steps left (every step was already reported as successful before the
 script failed), it is orphaned: once `DEPLOYMENT_ORPHAN_RECONCILE_DELAY_SECONDS` passed without activity, the orphan
 reconciliation finishes it as failed with a `deployment orphaned` failure step that records the reason (see
@@ -570,8 +585,9 @@ Session reset clears names, loading and errors. No raw server error enters this 
 
 The plan and its initial running/pending steps commit before child launch. If the
 API process dies in that gap, restart does not relaunch the plan. Open steps keep
-it active beyond the orphan reconciliation grace period until the deployment-token
-lifetime expires. It then counts as stale and permits a subsequent start, but
+it active beyond the orphan reconciliation grace period until the runtime limit
+plus the finalization allowance (`DEPLOYMENT_MAX_RUNTIME_SECONDS + 2731` seconds)
+has passed. It then counts as stale and permits a subsequent start, but
 remains unfinished: ordinary orphan reconciliation applies only to plans without
 open steps. Automatically finishing such expired open-step plans requires a
 separate recovery-policy change; the grace period alone cannot prove no worker exists.

@@ -830,15 +830,16 @@ async def test_deploy_rejected_while_brand_new_deployment_has_no_steps_yet(
 
 @pytest.mark.parametrize("database_type", ["database_url", "in_memory"])
 @patch("deploy.tasks.subprocess.Popen")
-async def test_deploy_not_blocked_by_deployment_older_than_token_lifetime(
+async def test_deploy_not_blocked_by_deployment_whose_deploy_task_has_ended(
     popen, app, uow, service_in_db, valid_service_token_in_db
 ):
-    """A deployment whose deploy token has expired can never finish; it must not wedge the service."""
-    started = (
-        datetime.now(timezone.utc)
-        - timedelta(minutes=settings.deployment_access_token_expire_minutes)
-        - timedelta(minutes=1)
-    )
+    """
+    A deploy task killed with its open steps never finishes the deployment. It must not wedge the
+    service longer than a live task could have needed, although its token is still valid.
+    """
+    age = settings.deployment_max_age + timedelta(minutes=1)
+    assert age < timedelta(minutes=settings.deployment_access_token_expire_minutes)
+    started = datetime.now(timezone.utc) - age
     stale = await add_unfinished_deployment(uow, service_in_db.id, started, step_states=("running", "pending"))
 
     response = await post_start_deployment(app, valid_service_token_in_db)

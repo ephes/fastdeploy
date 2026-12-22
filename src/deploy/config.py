@@ -1,7 +1,7 @@
 import ipaddress
 import re
 import typing
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -186,11 +186,14 @@ class Settings(BaseSettings):
                 raise ValueError("CORS origins must be canonical http(s)://host[:port] values without path")
         return value
 
+    @property
+    def deployment_max_age(self) -> timedelta:
+        """Longest time a deploy task needs from its start to its last report."""
+        return timedelta(seconds=self.deployment_max_runtime_seconds + DEPLOYMENT_FINALIZATION_SECONDS)
+
     @model_validator(mode="after")
     def deployment_token_covers_runner(self) -> "Settings":
-        if self.deployment_access_token_expire_minutes * 60 < (
-            self.deployment_max_runtime_seconds + DEPLOYMENT_FINALIZATION_SECONDS
-        ):
+        if timedelta(minutes=self.deployment_access_token_expire_minutes) < self.deployment_max_age:
             raise ValueError("deployment token lifetime must cover runtime and bounded finalization")
         return self
 

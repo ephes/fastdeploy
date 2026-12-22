@@ -34,9 +34,7 @@ def test_open_step_remains_active_through_runtime_and_finalization(monkeypatch):
         deployment_access_token_expire_minutes=76,
         deployment_max_runtime_seconds=runtime,
     )
-    monkeypatch.setattr(
-        views, "STALE_DEPLOYMENT_AGE", timedelta(minutes=configured.deployment_access_token_expire_minutes)
-    )
+    monkeypatch.setattr(views, "STALE_DEPLOYMENT_AGE", configured.deployment_max_age)
     started = datetime(2026, 1, 1, tzinfo=timezone.utc)
     deployment = model.Deployment(id=1, service_id=1, origin="test", user="test", started=started)
     steps = [model.Step(name="running", state="running")]
@@ -44,7 +42,8 @@ def test_open_step_remains_active_through_runtime_and_finalization(monkeypatch):
         assert (
             views.classify_unfinished_deployment(deployment, steps, started + timedelta(seconds=elapsed)) == "active"
         )
-    assert views.classify_unfinished_deployment(deployment, steps, started + timedelta(minutes=76)) == "stale"
+    ended = started + timedelta(seconds=runtime + finalization)
+    assert views.classify_unfinished_deployment(deployment, steps, ended) == "stale"
     with pytest.raises(ValidationError):
         Settings(
             _env_file=None,
@@ -53,6 +52,14 @@ def test_open_step_remains_active_through_runtime_and_finalization(monkeypatch):
             deployment_access_token_expire_minutes=76,
             deployment_max_runtime_seconds=runtime + 0.001,
         )
+
+
+def test_killed_deployment_does_not_block_for_the_whole_token_lifetime():
+    configured = Settings(
+        _env_file=None, secret_key="fixture-key-with-at-least-32-bytes", path_for_deploy="/tmp/fixture"
+    )
+    assert configured.deployment_access_token_expire_minutes == 480
+    assert configured.deployment_max_age == timedelta(seconds=1800 + 2731)
 
 
 DUPLICATE_DOCUMENTS = [

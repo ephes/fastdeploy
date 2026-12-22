@@ -211,7 +211,7 @@ record:
 }
 ```
 "Running" follows the same rule as the single-flight check of `POST /deployments/` and the services
-sync: orphaned deployments and deployments older than the deployment token lifetime do not block.
+sync: orphaned deployments and stale ones (older than `DEPLOYMENT_MAX_RUNTIME_SECONDS + 2731` seconds) do not block.
 Manual deletion takes the inventory lock shared with service sync before locking the service.
 The check takes the same service lock as a deployment start, so a delete that races with a start
 waits for it and is then refused. Retry after the deployment has finished.
@@ -269,8 +269,8 @@ Orphaned unfinished deployments of the service (see [Orphaned deployments](#orph
 are reclassified after their deployment rows are locked, using the current time and steps.
 Rows that are still orphaned are finished as failed as part of a successful start, even if
 orphan warning logging fails. A row that has become active blocks the start, and a rejected
-(409) start changes nothing. Other unfinished deployments that have reached the deployment token lifetime
-(`DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES`, default 480) are left untouched and allow the new start,
+(409) start changes nothing. Other unfinished deployments that started more than
+`DEPLOYMENT_MAX_RUNTIME_SECONDS + 2731` seconds ago (about 76 minutes by default) are left untouched and allow the new start,
 even when a step has appeared since the first check. Concurrent starts for the same service are
 serialized by a database row lock on the service, so exactly one of them succeeds.
 
@@ -470,7 +470,9 @@ next planned step to `running`.
 Size limits: `name` may have at most 255 characters and `message` at most 4096 (the
 sizes of the database columns). A longer value is rejected with **422** and the usual validation
 error body, which names the field (`"loc": ["body", "message"]`, `"type": "string_too_long"`); the step
-is not stored. The deploy task cuts messages to 4096 characters before it reports them.
+is not stored. The deploy task cuts messages to 4096 characters before it reports them. A NUL character in
+either field is also rejected with **422**, because PostgreSQL cannot store it; the deploy task replaces NUL
+characters and lone surrogates in messages with U+FFFD.
 
 Reporting a step is idempotent, so the deploy task can safely repeat a report whose response was lost. A
 report is identified by its `name` and `started` timestamp (a `started` without a timezone counts as
@@ -478,10 +480,11 @@ server local time): sending the same result again (same `state` and `message`) c
 `name` and `started` with a different `state` or `message` is rejected with **409 Conflict**, so a
 progress report and the result of a step need different `started` timestamps (the deploy task stamps
 every script line with its own). Steps that share a name but have different `started` timestamps are
-separate steps. Other processing failures return **400** with
-`{"detail": "Something went wrong"}`. The route logs the deployment ID and exception class name
+separate steps. Another report the deployment refuses, for example because it has already finished, returns **400**,
+and an unexpected failure, for example a lost database connection, returns **500**, which the deploy task repeats.
+Both carry `{"detail": "Something went wrong"}`. The route logs the deployment ID and exception class name
 (up to 100 characters) for these failures, omitting exception text and tracebacks.
-Both error responses are preserved if the diagnostic log fails.
+All error responses are preserved if the diagnostic log fails.
 
 ### GET /steps/
 **Purpose**: List a bounded step page for a deployment

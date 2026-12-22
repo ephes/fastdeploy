@@ -69,7 +69,7 @@ async def test_delete_service_with_finished_deployment_cascades(bus, uow, servic
 
 
 async def test_delete_service_with_stale_deployment_is_allowed(bus, uow, service_in_db):
-    """Same rule as the single-flight check: a deployment older than its token no longer blocks."""
+    """Same rule as the single-flight check: a deployment whose deploy task has ended no longer blocks."""
     deployment = await add_deployment(uow, service_in_db)
     async with uow:
         deployment.started = datetime.now(timezone.utc) - timedelta(days=2)

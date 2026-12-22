@@ -174,7 +174,8 @@ without a `jti`. See the [FastDeploy deployment guide](deployment.md#installing-
 {"type": "deployment", "deployment": "<deployment_id>", "exp": "<expiration>"}
 ```
 
-**Default Expiration**: 480 minutes (`DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES`)
+**Default Expiration**: 480 minutes (`DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES`). How long an unfinished
+deployment blocks the next start does not depend on it, see [deployment admission](endpoints.md#post-deployments).
 
 **Permitted Operations**:
 - Report step progress for the specific deployment

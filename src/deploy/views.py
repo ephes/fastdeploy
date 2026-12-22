@@ -18,9 +18,9 @@ from .service_layer import unit_of_work
 DEPLOYMENT_ACTIVITY_BATCH_SIZE = 50
 ORPHAN_RECONCILE_BATCH_SIZE = 50
 ORPHAN_RECONCILE_DELAY = timedelta(seconds=settings.deployment_orphan_reconcile_delay_seconds)
-# After the deployment token has expired the deploy task can neither report
-# steps nor finish the deployment, so it can no longer hold the service lock.
-STALE_DEPLOYMENT_AGE = timedelta(minutes=settings.deployment_access_token_expire_minutes)
+# After the runtime limit and the bounded finalization the deploy task has given
+# up (or was killed), so its deployment can no longer hold the service lock.
+STALE_DEPLOYMENT_AGE = settings.deployment_max_age
 
 
 def last_deployment_activity(deployment: model.Deployment, steps: list[model.Step]) -> datetime | None:
@@ -220,8 +220,8 @@ def classify_unfinished_deployment(
 
     - "orphaned": no running/pending steps and no activity within the reconcile
       delay; finished as failed (same rule as the read-path orphan reconciliation).
-    - "stale": started longer ago than the deployment token lifetime (or has no
-      start time), so the deploy task cannot report or finish anymore. It does
+    - "stale": started longer ago than the runtime limit plus the bounded
+      finalization (or has no start time), so its deploy task has ended. It does
       not block new deployments but is left untouched.
     - "active": anything else. Blocks a new deployment of the same service.
     """

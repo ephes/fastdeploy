@@ -35,6 +35,10 @@ async def process_step_result(
     timestamp, state and message) changes nothing and is answered like the first
     report. The same name and started timestamp with a different state or message
     is rejected with 409 Conflict.
+
+    A refused report (for example for a finished deployment) is answered with 400,
+    an unexpected failure (for example a lost database connection) with 500, so the
+    deploy task sends the report again.
     """
     assert isinstance(deployment.id, int)
     cmd = commands.ProcessStep(**step.model_dump(), deployment_id=deployment.id, deployment_token=token)
@@ -53,7 +57,11 @@ async def process_step_result(
             logger.warning(
                 "could not process step for deployment %s category=%s", deployment.id, type(e).__name__[:100]
             )
-        raise HTTPException(status_code=400, detail="Something went wrong") from e
+        # The domain model refuses a report with a ValueError; repeating it would not help.
+        status_code = (
+            status.HTTP_400_BAD_REQUEST if isinstance(e, ValueError) else status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+        raise HTTPException(status_code=status_code, detail="Something went wrong") from e
     return {"detail": "step processed"}
 
 

@@ -57,6 +57,9 @@ NoNewPrivileges=false
 PrivateTmp=false
 ```
 
+The unit also needs `KillMode=process`: with the default (`control-group`) a restart of FastDeploy ends
+every running deploy script, see [the deploy task](deployment.md#runtime-settings).
+
 **Security Implications**:
 - FastDeploy service can gain privileges through sudo (required for operation)
 - Subprocess isolation is reduced due to shared temp directory access

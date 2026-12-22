@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 
 import httpx
-from pydantic import BaseModel, Field, TypeAdapter, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, TypeAdapter, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .auth import create_access_token
@@ -163,6 +163,9 @@ def get_deploy_environment(deployment: Deployment, deploy_script: str) -> dict:
 MAX_ASYNCIO_STDOUT_SIZE = 1024 * 1024 * 10  # 10 MiB, longer output lines are skipped as a whole
 REPORT_RESPONSE_MAX_BYTES = 4096
 MAX_STEP_MESSAGE_SIZE = 4096
+# Characters a step message may contain in Python, but neither the report (lone
+# surrogates are not encodable as UTF-8) nor PostgreSQL (NUL) can carry.
+UNSTORABLE_CHARACTERS = re.compile("[\x00\ud800-\udfff]")
 # A JSON object without a name is logged with at most this many keys, each shortened to this size
 MAX_LOGGED_RESULT_KEYS = 10
 MAX_LOGGED_RESULT_KEY_SIZE = 40
@@ -263,6 +266,8 @@ class DeployTask(BaseSettings):
     finish_attempts: RetryAttempts = 6
     sleep_on_fail: RetryBackoff = 3.0
     client: Any = None
+    # The deploy script's process, if it could not be stopped
+    _unstopped: asyncio.subprocess.Process | None = PrivateAttr(None)
 
     @field_validator("attempts", "finish_attempts", "sleep_on_fail", mode="before")
     @classmethod
@@ -407,6 +412,7 @@ class DeployTask(BaseSettings):
         error_message = self.as_text(step_result.get("error_message"))
         if len(error_message) > 0:
             step.message = error_message
+        step.message = UNSTORABLE_CHARACTERS.sub("\N{REPLACEMENT CHARACTER}", step.message)
         return await self.send_step(self.steps_url, step, attempts=attempts)
 
     async def deploy_steps(self):
@@ -580,6 +586,8 @@ class DeployTask(BaseSettings):
                             if cancellation is None:
                                 cancellation = error
                     settled = cleanup.result()
+                    if not settled:
+                        self._unstopped = proc
                     if primary_error is None:
                         if cancellation is not None:
                             raise cancellation
@@ -655,6 +663,8 @@ class DeployTask(BaseSettings):
             message = type(error).__name__
             with suppress(Exception):
                 message = str(error) or message
+            if self._unstopped is not None:
+                message += "; the script could not be stopped and may still be running"
             step_result = {
                 "name": "failed step",
                 "error_message": f"deployment failed: {message}",
@@ -670,13 +680,27 @@ class DeployTask(BaseSettings):
                 self.log(f"could not report failed step: {type(e).__name__}")
         return False
 
+    async def discard_output(self, proc) -> None:
+        """
+        Read and drop the output of a script that could not be stopped until it
+        ends. Without a reader its next output would fail (broken pipe), for
+        example in the middle of a restore or of its rollback.
+        """
+        with suppress(Exception):
+            self.log("the deploy script may still be running, discarding its output until it ends")
+        with suppress(Exception):
+            while await proc.stdout.read(65536):
+                pass
+
     async def run_deploy(self):
         failed = False
+        cancelled = False
         failure_reported = False
         try:
             await self.deploy_steps()
         except BaseException as e:
             failed = True
+            cancelled = not isinstance(e, Exception)
             failure_reported = await self.report_failure(e)
             raise
         finally:
@@ -699,6 +723,8 @@ class DeployTask(BaseSettings):
                         self.log(f"could not finish deployment: {type(e).__name__}: {e}")
                     if not failed:
                         raise
+            if self._unstopped is not None and not cancelled:
+                await self.discard_output(self._unstopped)
 
 
 async def run_deploy_task():  # pragma: no cover

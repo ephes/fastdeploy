@@ -177,7 +177,8 @@ Lifecycle settings are validated at startup (defaults are unchanged):
 2,700 seconds for the largest supported failure/finish retry sequences, and
 one second for JWT expiry rounding. With the default 1,800-second runtime,
 the minimum token lifetime is 76 minutes (default remains 480). An open-step
-deployment keeps the service single-flight guard throughout this interval. The
+deployment keeps the service single-flight guard throughout this interval and
+loses it afterwards. The
 allowance does not include launch latency (API launch, interpreter start, sudo), so
 leave some headroom above the minimum. The API passes the token lifetime to the
 runner process, which checks the same rule when it starts.
