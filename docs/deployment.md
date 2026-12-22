@@ -173,7 +173,8 @@ deadline applies to silent and continuously producing scripts alike. On expiry, 
 owned process group is stopped, its secure config is removed and failure is reported
 before finishing. Cleanup and final failure/finish reports have their own bounded waits
 outside this deadline; it is separate from orphan reconciliation. Set the limit above the
-longest time any registered script may take.
+longest time any registered script may take. The limit of the running API also decides when an
+unfinished deployment is stale, so lower it only while no deployment runs.
 
 A script that runs as another user (`SUDO_USER`) usually cannot be stopped by the task. The
 failure is then reported with the addition "the script could not be stopped and may still be
@@ -222,7 +223,7 @@ The deploy task (the detached `python -m deploy.tasks` process that runs the dep
 `POST /steps/` and finally calls `PUT /deployments/finish/`. Scripts report a step with the state
 `running` when it starts (optional) and with `success` or `failure` when it ends. The task forwards
 only admitted named JSON lines as reports: `name` must be a string of at most 255 characters
-(the API/storage limit) that is encodable as UTF-8 (no `\ud800`-style lone surrogate escapes), and `state` must be `running`, `success` or `failure`. Empty names remain
+(the API/storage limit) that is encodable as UTF-8 (no `\ud800`-style lone surrogate escapes) and contains no NUL character, and `state` must be `running`, `success` or `failure`. Empty names remain
 compatible with the API. A present but null/non-string/oversized name, or a missing/invalid state,
 is rejected locally before HTTP or value-bearing diagnostics. Only the fixed `invalid step identity`
 protocol category is logged; the rejected name/state is never logged. Later output is still drained,

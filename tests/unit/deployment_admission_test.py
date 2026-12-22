@@ -56,9 +56,12 @@ def test_open_step_remains_active_through_runtime_and_finalization(monkeypatch):
 
 def test_killed_deployment_does_not_block_for_the_whole_token_lifetime():
     configured = Settings(
-        _env_file=None, secret_key="fixture-key-with-at-least-32-bytes", path_for_deploy="/tmp/fixture"
+        _env_file=None,
+        secret_key="fixture-key-with-at-least-32-bytes",
+        path_for_deploy="/tmp/fixture",
+        deployment_access_token_expire_minutes=480,
+        deployment_max_runtime_seconds=1800,
     )
-    assert configured.deployment_access_token_expire_minutes == 480
     assert configured.deployment_max_age == timedelta(seconds=1800 + 2731)
 
 

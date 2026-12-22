@@ -468,7 +468,7 @@ async def test_unconfirmed_group_cleanup_cannot_finish_successfully(task, run_ch
     finish.assert_awaited_once()
 
 
-@pytest.mark.parametrize("cancel", [False, True])
+@pytest.mark.parametrize("cancel", [None, "script", "finish"])
 async def test_script_that_cannot_be_stopped_keeps_a_reader_after_the_runtime_limit(
     task, run_child, tmp_path, monkeypatch, cancel
 ):
@@ -497,28 +497,31 @@ async def test_script_that_cannot_be_stopped_keeps_a_reader_after_the_runtime_li
 
     async def finish(self):
         at_finish.append((tmp_path / "result").exists())
+        if cancel == "finish":
+            running.cancel()
+            await asyncio.sleep(0)
 
     with (
         patch.object(tasks.os, "killpg", side_effect=PermissionError("not permitted")),
         patch.object(DeployTask, "finish_deployment", finish),
     ):
         running = asyncio.create_task(task.run_deploy())
-        if cancel:
+        if cancel == "script":
             await asyncio.sleep(0.2)
             running.cancel()
-            # a cancelled task does not wait for the script
-            with pytest.raises(asyncio.CancelledError):
-                await asyncio.wait_for(running, timeout=10)
-        else:
-            with pytest.raises(RuntimeError, match="runtime limit"):
-                await asyncio.wait_for(running, timeout=20)
+        expected = asyncio.CancelledError if cancel == "script" else RuntimeError
+        with pytest.raises(expected):
+            await asyncio.wait_for(running, timeout=20)
+        completed = (tmp_path / "result").exists()
 
     # the failure is reported at once, not only when the script has ended
     assert at_finish == [False]
     failure = task.client.posted[-1]
     assert failure["name"] == "failed step"
     assert failure["message"].endswith("; the script could not be stopped and may still be running")
-    if not cancel:
+    # a cancelled task does not wait for the script
+    assert completed is (cancel is None)
+    if completed:
         assert (tmp_path / "result").read_text() == "completed"
 
 
@@ -652,6 +655,7 @@ async def test_binary_console_output_and_valid_unicode_identity_stay_compatible(
         {"name": "ä" * 256, "state": "success"},
         {"name": "private-marker" * 40000, "state": "success"},
         {"name": "private-marker\ud800", "state": "success"},
+        {"name": "private-marker\x00", "state": "success"},
         {"name": "private-marker"},
         {"name": "private-marker", "state": "pending"},
         {"name": "private-marker", "state": None},
@@ -667,6 +671,7 @@ async def test_binary_console_output_and_valid_unicode_identity_stay_compatible(
         "256-chars",
         "large-name",
         "lone-surrogate",
+        "nul",
         "missing-state",
         "pending",
         "null-state",

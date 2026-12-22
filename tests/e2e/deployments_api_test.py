@@ -837,9 +837,7 @@ async def test_deploy_not_blocked_by_deployment_whose_deploy_task_has_ended(
     A deploy task killed with its open steps never finishes the deployment. It must not wedge the
     service longer than a live task could have needed, although its token is still valid.
     """
-    age = settings.deployment_max_age + timedelta(minutes=1)
-    assert age < timedelta(minutes=settings.deployment_access_token_expire_minutes)
-    started = datetime.now(timezone.utc) - age
+    started = datetime.now(timezone.utc) - settings.deployment_max_age - timedelta(seconds=1)
     stale = await add_unfinished_deployment(uow, service_in_db.id, started, step_states=("running", "pending"))
 
     response = await post_start_deployment(app, valid_service_token_in_db)

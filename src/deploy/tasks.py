@@ -539,6 +539,7 @@ class DeployTask(BaseSettings):
                         not isinstance(result_name, str)
                         or len(result_name) > MAX_STEP_NAME_LENGTH
                         or not is_utf8_encodable(result_name)
+                        or "\x00" in result_name
                         or step_result.get("state") not in REPORTED_STEP_STATES
                     ):
                         invalid_protocol = True
@@ -694,13 +695,11 @@ class DeployTask(BaseSettings):
 
     async def run_deploy(self):
         failed = False
-        cancelled = False
         failure_reported = False
         try:
             await self.deploy_steps()
         except BaseException as e:
             failed = True
-            cancelled = not isinstance(e, Exception)
             failure_reported = await self.report_failure(e)
             raise
         finally:
@@ -723,7 +722,10 @@ class DeployTask(BaseSettings):
                         self.log(f"could not finish deployment: {type(e).__name__}: {e}")
                     if not failed:
                         raise
-            if self._unstopped is not None and not cancelled:
+            # A cancellation may have arrived in any phase, also while the failure was
+            # reported or finished; the task still counts it.
+            task = asyncio.current_task()
+            if self._unstopped is not None and not (task and task.cancelling()):
                 await self.discard_output(self._unstopped)
 
 
