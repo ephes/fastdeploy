@@ -482,12 +482,22 @@ same descriptor. Symlinks and nonregular files are rejected.
 If staging cannot open a write stream, FastDeploy closes the duplicate write
 descriptor and runs its normal cleanup on the staged file.
 
-Cleanup only accepts files created by the current process. It retains a descriptor
+Cleanup only accepts files created by the current process, and in the deploy task the one the API handed to it. It retains a descriptor
 until cleanup to preserve the file's identity, refuses replacement paths and hard
 links, and overwrites the validated descriptor before unlinking. Exit cleanup uses
 the same checks and continues with the other files if a retained descriptor fails
-to close. Retirement logs a fixed warning and does not retry the close. The launcher cleans its config when the detached task exits, or
-if launch fails, releasing the retained descriptor. A refused cleanup returns false and logs an error; the replacement
+to close. Retirement logs a fixed warning and does not retry the close.
+
+A deployment has two config files. The API writes the first one for the detached deploy task, which removes it as
+soon as it has read it; the API does not have to outlive the task for that. The launcher also cleans it when the task
+exits, or if launch fails, releasing the retained descriptor. The task writes the second one for the deploy script and
+removes it when the script has ended, also after a restart of FastDeploy, or when it gives up on a script that
+exceeds the runtime limit, even if that script cannot be stopped and goes on. A task started by hand with
+`DEPLOY_CONFIG_FILE` leaves the file alone. A file stays behind only if its process is
+killed (for example by a reboot during a deployment); its token expires after
+`DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES`. Remove such a `deploy_*.json` by hand once no deployment runs.
+
+A refused cleanup returns false and logs an error; the replacement
 is left intact. Overwriting is best effort and does not guarantee erasure on SSDs
 or copy-on-write filesystems.
 

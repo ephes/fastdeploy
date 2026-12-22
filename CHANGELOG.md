@@ -151,6 +151,10 @@ Upgrading an installation from `0378583` (installed before every change below ex
 - A deploy script that exceeds `DEPLOYMENT_MAX_RUNTIME_SECONDS` and cannot be stopped (it runs as
   another user) keeps a reader for its output until it ends, so it no longer dies from a broken pipe
   in the middle of a restore or rollback. The failure message says that it may still be running.
+- A restart of FastDeploy during a deployment no longer leaves a config file with the deployment token
+  in `/var/tmp`: the deploy task removes the file it was started with as soon as it has read it. Only
+  the API process did that before, at the end of the task. The deploy script's own config file is
+  handled as before.
 - The documentation says that the systemd unit needs `KillMode=process`; without it a restart of
   FastDeploy ends running deploy scripts.
 - Service detail pages now identify cached details after a failed refresh and offer **Retry services**, including when opened without cached details.

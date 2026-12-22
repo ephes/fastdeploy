@@ -27,7 +27,7 @@ from .runner_limits import (
     RETRY_MAX_ATTEMPTS,
     RETRY_MAX_BACKOFF_SECONDS,
 )
-from .secure_config import SecureConfig, get_config_from_env
+from .secure_config import REMOVE_CONFIG_VARIABLE, SecureConfig, get_config_from_env, remove_config_from_env
 
 
 def run_deploy(environment):  # pragma no cover
@@ -53,6 +53,7 @@ def run_deploy(environment):  # pragma no cover
     # Create minimal environment with only config file path
     clean_env = {
         "DEPLOY_CONFIG_FILE": str(config_path),
+        REMOVE_CONFIG_VARIABLE: "1",
         "DEPLOYMENT_MAX_RUNTIME_SECONDS": str(settings.deployment_max_runtime_seconds),
         # The runner re-validates settings at import; pass the lifetime the runtime was admitted with.
         "DEPLOYMENT_ACCESS_TOKEN_EXPIRE_MINUTES": str(settings.deployment_access_token_expire_minutes),
@@ -735,6 +736,8 @@ async def run_deploy_task():  # pragma: no cover
     config_data = get_config_from_env()
 
     if config_data:
+        # Nobody else reads the launcher's file, and a restarted API would not remove it.
+        remove_config_from_env()
         # Use configuration from secure file
         deploy_task = DeployTask(
             deployment_id=config_data.get("deployment_id", ""),

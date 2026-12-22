@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 CONFIG_MAX_BYTES = 1024 * 1024
 INVALID_CONFIG = "Invalid deployment configuration"
+# Set by the launcher: the deploy task removes the config file after reading it.
+REMOVE_CONFIG_VARIABLE = "DEPLOY_CONFIG_REMOVE_AFTER_READ"
 _REQUIRED_STRINGS = (
     "deployment_id",
     "access_token",
@@ -291,3 +293,32 @@ def get_config_from_env() -> dict[str, Any] | None:
         logger.error("deployment_config_read_failed category=%s", type(e).__name__)
         # A configured but invalid file must not fall back to environment credentials.
         raise ValueError(INVALID_CONFIG) from None
+
+
+def remove_config_from_env() -> bool:
+    """
+    Remove the file named by DEPLOY_CONFIG_FILE, after the deploy task has read it.
+
+    The API wrote it only for this task and removes it when the task exits. An API
+    that was restarted meanwhile no longer does, and the file with its token would
+    stay. The deploy script has its own config file and is not affected. Without
+    REMOVE_CONFIG_VARIABLE from the launcher the file belongs to the caller and stays.
+
+    Returns:
+        True if successfully removed, False otherwise (never raises)
+    """
+    config_file = os.environ.get("DEPLOY_CONFIG_FILE")
+    if config_file is None or os.environ.get(REMOVE_CONFIG_VARIABLE) != "1":
+        return False
+    config_path = Path(config_file)
+    try:
+        fd = _open_config(config_path, os.O_RDONLY)
+        if os.fstat(fd).st_uid != os.geteuid():
+            os.close(fd)
+            raise PermissionError(f"Config file {config_path} belongs to another user")
+    except Exception as e:
+        logger.error(f"Failed to remove config {config_path} after reading it: {e}")
+        return False
+    with _cleanup_lock:
+        _temp_files[config_path] = fd  # the task owns the file from here on
+    return SecureConfig.cleanup_config(config_path)

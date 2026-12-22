@@ -12,7 +12,15 @@ from unittest.mock import patch
 
 import pytest
 
-from deploy.secure_config import SecureConfig, _forget_config, _temp_files, cleanup_temp_files, get_config_from_env
+from deploy.secure_config import (
+    REMOVE_CONFIG_VARIABLE,
+    SecureConfig,
+    _forget_config,
+    _temp_files,
+    cleanup_temp_files,
+    get_config_from_env,
+    remove_config_from_env,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -302,6 +310,50 @@ class TestGetConfigFromEnv:
             pytest.raises(ValueError, match=r"^Invalid deployment configuration$"),
         ):
             get_config_from_env()
+
+
+class TestRemoveConfigFromEnv:
+    """The deploy task removes the config the API process created for it."""
+
+    @pytest.fixture
+    def foreign_config(self, tmp_path, monkeypatch):
+        """A config this process did not create, as the deploy task sees it."""
+        config = tmp_path / "deploy_1_synthetic.json"
+        config.write_text('{"access_token": "synthetic"}')
+        config.chmod(0o640)
+        monkeypatch.setenv("DEPLOY_CONFIG_FILE", str(config))
+        monkeypatch.setenv(REMOVE_CONFIG_VARIABLE, "1")
+        return config
+
+    def test_removes_only_the_named_file(self, foreign_config, tmp_path):
+        other = tmp_path / "deploy_2_synthetic.json"
+        other.write_text("{}")
+        assert remove_config_from_env() is True
+        assert list(tmp_path.iterdir()) == [other]
+        assert foreign_config not in _temp_files
+
+    @pytest.mark.parametrize("variable", [REMOVE_CONFIG_VARIABLE, "DEPLOY_CONFIG_FILE"])
+    def test_leaves_a_file_the_launcher_did_not_hand_over(self, foreign_config, monkeypatch, variable):
+        monkeypatch.delenv(variable)
+        assert remove_config_from_env() is False
+        assert "synthetic" in foreign_config.read_text()
+
+    def test_leaves_the_file_of_another_user(self, foreign_config, monkeypatch):
+        monkeypatch.setattr(os, "geteuid", lambda: foreign_config.stat().st_uid + 1)
+        assert remove_config_from_env() is False
+        assert "synthetic" in foreign_config.read_text()
+        assert foreign_config not in _temp_files
+
+    def test_leaves_the_target_of_a_symlink(self, foreign_config, tmp_path, monkeypatch):
+        link = tmp_path / "link.json"
+        link.symlink_to(foreign_config)
+        monkeypatch.setenv("DEPLOY_CONFIG_FILE", str(link))
+        assert remove_config_from_env() is False
+        assert "synthetic" in foreign_config.read_text()
+
+    def test_missing_file_does_not_raise(self, foreign_config):
+        foreign_config.unlink()
+        assert remove_config_from_env() is False
 
 
 class TestIntegration:
