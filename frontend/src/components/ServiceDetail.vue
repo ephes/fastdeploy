@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useAuth } from '../stores/auth';
 import { useSettings } from '../stores/config';
 import { useServices } from '../stores/service';
 import { rememberSession } from '../stores/session';
@@ -14,6 +15,9 @@ const origin = ref('');
 const expirationInDays = ref<number | string>(7);
 const lifetimeInvalid = ref(false);
 const settings = useSettings();
+const auth = useAuth();
+// Only a hint from GET /users/me, as on the Services page: while it is unknown the server decides.
+const notAdmin = computed(() => auth.isAdmin === false);
 const maxDays = ref<number | null>(null);
 const policyError = ref(false);
 const policyRetry = ref(0);
@@ -113,6 +117,7 @@ async function getServiceToken() {
       <p class="muted intro">
         With a service token another system, for example a CI job, can start deployments of this service.
       </p>
+      <p v-if="notAdmin" class="notice admin-hint" role="note">Only administrators can issue service tokens.</p>
       <p v-if="tokenError" role="alert">{{ tokenError }}</p>
       <div v-if="policyError">
         <p role="alert">Could not load the service token lifetime limit.</p>
@@ -133,7 +138,7 @@ async function getServiceToken() {
             Enter a whole number from 1 to {{ maxDays }}.
           </p>
         </div>
-        <button type="submit" class="primary" :disabled="pending">{{ pending ? 'Issuing token…' : 'Get Service Token' }}</button>
+        <button type="submit" class="primary" :disabled="pending || notAdmin">{{ pending ? 'Issuing token…' : 'Get Service Token' }}</button>
       </form>
       <div v-if="serviceToken" class="issued">
         <h3>Service Token</h3>
@@ -150,7 +155,7 @@ async function getServiceToken() {
   padding: 1.25rem;
 }
 .intro { margin: 0.2rem 0 1.1rem; max-width: 60ch; }
-.token [role="alert"] { margin-bottom: 1rem; }
+.token [role="alert"], .admin-hint { margin-bottom: 1rem; }
 .fields {
   display: flex;
   flex-wrap: wrap;

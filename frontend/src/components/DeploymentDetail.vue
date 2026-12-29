@@ -251,9 +251,12 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  margin-bottom: 0;
   font-size: 0.875rem;
   cursor: pointer;
 }
+/* undo the text field size of the global input rule */
+.follow input { width: auto; min-height: 0; margin: 0; }
 
 /* The rail of a step ends at the last one. */
 .list-step:last-child :deep(.step::before) { display: none; }

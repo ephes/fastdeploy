@@ -40,8 +40,6 @@ const stateLabels = { pending: "Waiting", running: "Running", success: "Done", f
   grid-template-columns: 1.25rem minmax(0, 1fr);
   column-gap: 0.85rem;
   padding: 0.45rem 0;
-  /* clear the sticky masthead */
-  scroll-margin-top: 5rem;
 }
 /* The rail that connects a step to the next one. */
 .step::before {

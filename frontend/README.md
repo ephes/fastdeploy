@@ -156,6 +156,8 @@ Matching ignores case. Use **History**, **deploy** or **delete** on the matching
 The match count indicates when a hidden service has a pending action or an error.
 Use **Clear filter** to see its status in the full list.
 
+For users the server reports as non-administrators, the token page disables its button and says why.
+
 The **sync** button on the Services page reads the service definitions again: new
 directories, edited definitions of registered services and removed ones. It is always
 offered (disabled for non-administrators); names not registered yet are listed above it

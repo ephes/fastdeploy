@@ -782,3 +782,15 @@ describe('following the running step', () => {
     wrapper.unmount();
   });
 });
+
+it.each([[false, true], [true, false], [null, false]])('offers a service token by the administrator flag %s', async (isAdmin, refused) => {
+  const page = await setup(ServiceDetail, '/services/1');
+  const store = useServices();
+  store.services[1] = { id: 1, name: 'fixture', data: {} };
+  useAuth().isAdmin = isAdmin;
+  const wrapper = page.mount();
+  await flushPromises();
+  expect(wrapper.get('button[type="submit"]').attributes('disabled') !== undefined).toBe(refused);
+  expect(wrapper.find('.admin-hint').exists()).toBe(refused);
+  wrapper.unmount();
+});

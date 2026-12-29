@@ -69,7 +69,11 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  /* whatever scrolls into view (focused controls, steps) clears the sticky masthead */
+  scroll-padding-top: 5rem;
+}
 
 body {
   margin: 0;
@@ -198,6 +202,8 @@ input {
   /* 16px keeps iOS from zooming into the field */
   font-size: 1rem;
 }
+/* `display` above would show fields hidden by the attribute */
+input[hidden] { display: none; }
 input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 0;
