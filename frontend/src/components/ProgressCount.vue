@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ComputedRef } from 'vue';
 import { useDeployments } from '../stores/deployment';
+import { useSteps } from '../stores/step';
 import { ServiceWithId, DeploymentById } from '../typings';
 import { formatRelative, formatDateTime } from '../format';
 import { useNow } from '../useNow';
@@ -8,6 +9,7 @@ import { useNow } from '../useNow';
 const props = defineProps<{ service: ServiceWithId }>();
 
 const deploymentStore = useDeployments();
+const stepsStore = useSteps();
 const now = useNow(30_000);
 const activeDeployments: ComputedRef<DeploymentById> = computed(() => {
   return deploymentStore.getActiveDeploymentsByService(props.service.id);
@@ -18,6 +20,11 @@ const hasActive = computed(() => {
 });
 const lastFinished = computed(() => deploymentStore.serviceProgress.lastFinished.get(props.service.id));
 
+/** Finished and total steps; null while live events may have delivered only some of them. */
+function counted(deploymentId: number): [number, number] | null {
+  return stepsStore.inventoryComplete[deploymentId] ? deploymentStore.getFinishedVsAllSteps(deploymentId) : null;
+}
+
 function percent([finished, all]: [number, number]): number {
   return all > 0 ? Math.round((finished / all) * 100) : 0;
 }
@@ -27,13 +34,13 @@ function percent([finished, all]: [number, number]): number {
   <div v-for="(deployment, deploymentId) of activeDeployments" :key="deploymentId" class="run">
     <span class="badge running">Running</span>
     <span class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-      :aria-valuenow="percent(deploymentStore.getFinishedVsAllSteps(deployment.id))"
+      :aria-valuenow="percent(counted(deployment.id) ?? [0, 0])"
       :aria-label="`Progress of deployment ${deployment.id}`">
-      <span :style="{ width: percent(deploymentStore.getFinishedVsAllSteps(deployment.id)) + '%' }"></span>
+      <span :style="{ width: percent(counted(deployment.id) ?? [0, 0]) + '%' }"></span>
     </span>
-    <span class="count num">
-      {{ deploymentStore.getFinishedVsAllSteps(deployment.id)[0] }} of
-      {{ deploymentStore.getFinishedVsAllSteps(deployment.id)[1] }} steps
+    <span v-if="counted(deployment.id)" class="count num">
+      {{ counted(deployment.id)![0] }} of
+      {{ counted(deployment.id)![1] }} steps
     </span>
     <router-link
       :to="{ name: 'deployment-detail', params: { id: deployment.id } }"

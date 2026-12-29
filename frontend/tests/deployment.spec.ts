@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ServiceList from "../src/components/ServiceList.vue";
-import { initPinia, createEvent } from "./conftest";
+import { initPinia, createEvent, stubActivity } from "./conftest";
 import { createWebsocketClient } from "../src/websocket";
 import { pythonToJavascript } from "../src/converters";
 import { useServices } from "../src/stores/service";
@@ -181,6 +181,7 @@ describe("Deployment Store Actions", () => {
     expect(client.post).not.toHaveBeenCalled();
     expect(client.options.headers.Authorization).toBeUndefined();
     expect(deploymentsStore.deployments).toStrictEqual({});
+    stubActivity();
     const wrapper = mount(ServiceList, {
       global: { stubs: { "router-link": true, "progress-count": true } },
     });

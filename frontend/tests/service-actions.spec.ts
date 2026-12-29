@@ -1,7 +1,7 @@
 import type { ServiceWithId } from '../src/typings';
 import { vi } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
-import { createEvent, initPinia } from './conftest';
+import { createEvent, initPinia, stubActivity } from './conftest';
 import ServiceList from '../src/components/ServiceList.vue';
 import { useServices } from '../src/stores/service';
 import { useDeployments } from '../src/stores/deployment';
@@ -30,7 +30,7 @@ function setup() {
   return { store, wrapper };
 }
 
-beforeEach(() => { initPinia(); push.mockReset(); });
+beforeEach(() => { initPinia(); stubActivity(); push.mockReset(); });
 afterEach(() => { window.confirm = originalConfirm; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('matches the name filter case-insensitively, including context-dependent letters', async () => {

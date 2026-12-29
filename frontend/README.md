@@ -151,6 +151,11 @@ view/route where the launch began. Leaving the view (including navigating away
 and back or changing its query) retires that navigation intent. A late confirmed
 deployment remains in the store without redirecting or retrying the launch.
 
+The **Activity** column shows each running deployment with its finished and total steps, otherwise
+the service's last deployment if the loaded history holds one. The page loads the newest 50
+deployments whenever it opens and the step list of each running one once; live events keep
+both current. If the deployments cannot be loaded, the page says so and offers **Retry history**.
+
 On the Services page, type part of a name in **Filter by service name** to narrow the list.
 Matching ignores case. Use **History**, **deploy** or **delete** on the matching row.
 The match count indicates when a hidden service has a pending action or an error.

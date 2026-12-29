@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, shallowRef, watchEffect } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import { useAuth } from '../stores/auth';
 import { useServices } from '../stores/service';
 import { DeploymentServiceChangedError, useDeployments } from '../stores/deployment';
 import { rememberSession } from '../stores/session';
+import { useSteps } from '../stores/step';
 import { isId } from '../wireValues';
 import ProgressCount from './ProgressCount.vue';
 
@@ -25,6 +26,23 @@ const auth = useAuth();
 const notAdmin = computed(() => auth.isAdmin === false);
 let viewActive = true;
 onBeforeUnmount(() => { viewActive = false; });
+const stepsStore = useSteps();
+// Live events only report changes, so the activity column also needs the runs from before this login ...
+onMounted(() => { void deploymentStore.openHistory(undefined); });
+// ... and the whole step list of each running one to count against. One request at a time, each run once per visit.
+const requestedSteps = new Set<number>();
+const nextRunWithoutSteps = () => Object.values(deploymentStore.deployments)
+  .find(({ id, finished }) => !finished && !stepsStore.inventoryComplete[id] && !requestedSteps.has(id))?.id;
+let loadingSteps = false;
+watch(nextRunWithoutSteps, async () => {
+  if (loadingSteps) return;
+  loadingSteps = true;
+  for (let id = nextRunWithoutSteps(); viewActive && id !== undefined; id = nextRunWithoutSteps()) {
+    requestedSteps.add(id);
+    await stepsStore.fetchStepsFromDeployment(id).catch(() => { /* the row still says Running, without a count */ });
+  }
+  loadingSteps = false;
+}, { immediate: true });
 const pendingStarts = reactive<Record<number, boolean>>({});
 const startErrors = reactive<Record<number, string>>({});
 const startSelectionError = ref('');
@@ -170,6 +188,10 @@ async function startDeployment(id: number, serviceName: string) {
       <p v-if="serviceStore.servicesError" role="alert">
         {{ serviceStore.servicesError }}
         <button @click="serviceStore.fetchServices()">Retry services</button>
+      </p>
+      <p v-if="deploymentStore.historyError" class="history-error" role="alert">
+        {{ deploymentStore.historyError }}
+        <button @click="deploymentStore.retryHistory()">Retry history</button>
       </p>
       <div v-if="serviceStore.serviceTokenErrorMessage" role="alert">
         {{ serviceStore.serviceTokenErrorMessage }}

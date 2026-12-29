@@ -4,7 +4,7 @@ import { ServiceWithId } from "../src/typings";
 import { createWebsocketClient } from "../src/websocket";
 import { useServices } from "../src/stores/service";
 import { useAuth } from "../src/stores/auth";
-import { createEvent, initPinia } from "./conftest";
+import { createEvent, initPinia, stubActivity } from "./conftest";
 import ServiceList from "../src/components/ServiceList.vue";
 
 const service: ServiceWithId = {
@@ -355,6 +355,7 @@ describe("ServiceList sync receipt", () => {
     store.client = { post, get } as any;
     store.services = { [service.id]: service, [busy.id]: busy };
     store.serviceNames = [added.name];
+    stubActivity();
     const wrapper = mount(ServiceList, {
       global: { stubs: { "router-link": true, "progress-count": true } },
     });
@@ -396,6 +397,7 @@ describe("ServiceList sync refusal", () => {
     servicesStore.client = { post, get: vi.fn().mockResolvedValue([]), options: { headers: {} } } as any;
     servicesStore.serviceNames = ["a"];
     await servicesStore.syncServices();
+    stubActivity();
     const wrapper = mount(ServiceList, {
       global: { stubs: { "router-link": true, "progress-count": true } },
     });

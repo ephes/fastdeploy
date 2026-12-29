@@ -69,6 +69,8 @@ test('conflicting REST row type leaves the previous history page usable', async 
   await login(page);
   await page.getByRole('link', { name: 'Deployments', exact: true }).click();
   await expect(page.getByRole('link', { name: 'details for 51', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load more', exact: true })).toBeEnabled();
+  const firstPages = cursors.filter(cursor => cursor === null).length;
   await page.getByRole('button', { name: 'Load more', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Could not load deployment history');
   await expect(page.getByRole('link', { name: 'details for 1', exact: true })).toHaveCount(0);
@@ -76,7 +78,7 @@ test('conflicting REST row type leaves the previous history page usable', async 
   await page.getByRole('button', { name: 'Retry history', exact: true }).click();
   // Retry repeats the failed page cursor instead of restarting from page one.
   await expect.poll(() => cursors.filter(cursor => cursor === '2').length).toBe(2);
-  expect(cursors.filter(cursor => cursor === null)).toHaveLength(1);
+  expect(cursors.filter(cursor => cursor === null)).toHaveLength(firstPages);
   await expect(page.getByRole('alert')).toContainText('Could not load deployment history');
   await expect(page.getByRole('link', { name: 'details for 51', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'details for 1', exact: true })).toHaveCount(0);

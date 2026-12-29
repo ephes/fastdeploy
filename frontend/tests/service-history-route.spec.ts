@@ -7,12 +7,14 @@ import ServiceList from '../src/components/ServiceList.vue';
 import DeploymentList from '../src/components/DeploymentList.vue';
 import { useServices } from '../src/stores/service';
 import { useDeployments } from '../src/stores/deployment';
+import { stubActivity } from './conftest';
 
 it('roundtrips a real service-history link through a fresh router and resets paging on back/forward', async () => {
   const pinia = createPinia(); setActivePinia(pinia);
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push('/'); await router.isReady();
   useServices().services[7] = { id: 7, name: 'fixture-seven', data: {} };
+  stubActivity();
   const services = mount(ServiceList, { global: { plugins: [pinia, router], stubs: { ProgressCount: true } } });
   const href = services.get('a[href="/deployments?serviceId=7"]').attributes('href')!;
   services.unmount();

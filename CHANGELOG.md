@@ -142,6 +142,9 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- Web interface: the Services page shows running and last deployments right after login. It only knew what live
+  events or a visit to the Deployments page had delivered, so a service in the middle of a deployment looked idle.
+  Progress counts against the whole step list; until that is loaded the row shows no number instead of a wrong one.
 - Web interface: fields without their own size rules look right again. The "Follow the running step" checkbox was
   stretched like a text field and squeezed its label onto three lines, and the bar shown before the session ends
   displayed the user name field meant only for password managers, which left little room for the password on a phone.

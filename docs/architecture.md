@@ -421,6 +421,11 @@ interrupted request settles. A newer refresh takes precedence.
 If the available-name refresh is interrupted, the view keeps the last available
 names and offers a separate `Retry service names` action.
 
+The Services view opens the newest global history page on every visit, so its activity column
+also covers deployments from before the login. It requests the steps of unfinished
+deployments without a complete inventory one after another, each once per visit, and
+shows a step count only for a complete inventory.
+
 The Services view offers the ordinary sync regardless of unregistered names, so
 edited and removed definitions of registered services can be synced too; a click
 never forces the sync.

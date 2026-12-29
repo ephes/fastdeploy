@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { getActivePinia } from 'pinia';
-import { initPinia } from './conftest';
+import { initPinia, stubActivity } from './conftest';
 import { useServices } from '../src/stores/service';
 import { useSteps } from '../src/stores/step';
 import { useDeployments } from '../src/stores/deployment';
@@ -17,7 +17,7 @@ function deferred<T>() {
 }
 const service = (id: number, name = `service-${id}`) => ({ id, name, data: {}, type: 'service' as const });
 const apiStep = (id: number) => ({ id, deployment_id: 1, name: `step-${id}`, state: 'running', type: 'step', message: '', started: null, finished: null });
-beforeEach(() => initPinia());
+beforeEach(() => { initPinia(); stubActivity(); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('reconciles the service snapshot while preserving intervening add/update/delete events', async () => {
