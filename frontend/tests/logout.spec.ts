@@ -185,6 +185,10 @@ describe("Logout", () => {
       "GET http://localhost:8000/services/ Bearer alice-token",
       "GET http://localhost:8000/services/names/ Bearer alice-token",
       "GET http://localhost:8000/users/me Bearer alice-token",
+      // once more after the websocket authentication: events before it were missed
+      "GET http://localhost:8000/services/ Bearer alice-token",
+      "GET http://localhost:8000/services/names/ Bearer alice-token",
+      "GET http://localhost:8000/deployments/?limit=50 Bearer alice-token",
     ]);
   });
 

@@ -151,6 +151,9 @@ Upgrading an installation from `0378583` (installed before every change below ex
   counts as a success: the deployment fails, and its failed step names the steps left open. They were removed
   silently before. A runner that ends with the finish record `{"event": "finish", "status": "success"}` is
   unaffected: it vouches for the whole run itself, so the registered backup runners keep their results.
+- Web interface: a deployment that ends while the page connects right after login no longer stays on "Running".
+  Services, history and loaded steps are fetched once more after the first websocket authentication, as they
+  already were after a reconnect.
 - The Quick Start works when it is copied literally: it writes the complete `.env`, needs no shell comments,
   creates the user and ends with a first deployment of an example service.
 - The example services in `services_development/` run with `/bin/sh`. They needed fish in `/usr/local/bin` and

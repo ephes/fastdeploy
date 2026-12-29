@@ -587,7 +587,8 @@ Generated configurations and descriptor-bound cleanup follow the same existing c
 
 ### Frontend reconnect snapshots
 
-After a replacement websocket authenticates, the client refreshes services,
+After a new websocket authenticates (the first one after login as well as every
+replacement), the client refreshes services,
 available names, the deployment history (the pages already loaded, or the first
 page of the last history filter when none was loaded) and previously hydrated
 deployment steps, whether or not a view showing them is mounted. Repeated

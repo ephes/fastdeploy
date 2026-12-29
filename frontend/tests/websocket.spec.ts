@@ -28,6 +28,8 @@ class Socket {
 beforeEach(() => {
   initPinia();
   Socket.instances = [];
+  // Every authentication refreshes the stores; keep that off the network.
+  for (const store of [useServices(), useDeployments(), useSteps()]) store.client = { get: async () => [] } as any;
   vi.stubGlobal("WebSocket", Socket);
   vi.useFakeTimers();
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -509,7 +511,8 @@ it("resnapshots mounted stores on authenticated reconnect, coalescing repeated a
   for (const store of [services, deployments, steps]) store.client = { get } as any;
   client.initWebsocketConnection("ws://synthetic", "token");
   Socket.instances[0].receive({ type: "authentication", status: "success" });
-  expect(get).not.toHaveBeenCalled();
+  await flushPromises();
+  get.mockClear();
   Socket.instances[0].readyState = 3;
   const closing = Socket.instances[0].onclose({});
   await vi.advanceTimersByTimeAsync(1000); await closing;
@@ -524,6 +527,34 @@ it("resnapshots mounted stores on authenticated reconnect, coalescing repeated a
   expect(steps.steps).toEqual({});
   expect(steps.stepsInProgressByDeployment[7]).toBeUndefined();
   expect(get.mock.calls.filter(([url]) => url === "services/")).toHaveLength(1);
+});
+
+it("shows a finish that happened between the first page load and the first authentication", async () => {
+  const client = createWebsocketClient();
+  const services = useServices(), deployments = useDeployments(), steps = useSteps();
+  for (const store of [services, deployments, steps]) client.registerStore(store);
+  const started = "2026-11-13T11:00:00Z", end = "2026-11-13T12:00:00Z";
+  let finished: string | null = null;
+  const get = vi.fn(async (url: string) => {
+    if (url.startsWith("deployments/")) return [{ id: 7, service_id: 1, origin: "fixture", user: "synthetic", started, finished }];
+    if (url.startsWith("steps/")) {
+      return [{ id: 1, deployment_id: 7, name: "copy", state: finished ? "success" : "running", message: "", started, finished }];
+    }
+    return [];
+  });
+  for (const store of [services, deployments, steps]) store.client = { get } as any;
+
+  client.initWebsocketConnection("ws://synthetic", "token");
+  await deployments.openHistory(undefined);
+  await steps.fetchStepsFromDeployment(7);
+  expect(deployments.deployments[7].finished).toBeNull();
+
+  finished = end; // published while this client was not subscribed yet
+  Socket.instances[0].receive({ type: "authentication", status: "success" });
+  await flushPromises();
+  expect(deployments.deployments[7].finished).toEqual(new Date(end));
+  expect(steps.steps[1].state).toBe("success");
+  client.dispose();
 });
 
 it.each([false, true])("restores history after a second disconnect (filter changed: %s)", async changeFilter => {
@@ -611,7 +642,7 @@ it.each(["logout", "replacement"])("fences a reconnect refresh after %s", async 
   expect(services.servicesLoading).toBe(false); expect(services.serviceNamesLoading).toBe(false);
 });
 
-it.each(["complete", "logout", "replacement"])("bounds queued step inventories on reconnect (%s)", async outcome => {
+it.each(["complete", "logout", "replacement"])("bounds queued step inventories after authentication (%s)", async outcome => {
   const client = createWebsocketClient();
   const services = useServices(), deployments = useDeployments(), steps = useSteps();
   const ids = Array.from({ length: 20 }, (_, i) => i + 1);
@@ -633,8 +664,6 @@ it.each(["complete", "logout", "replacement"])("bounds queued step inventories o
 
   client.initWebsocketConnection("ws://synthetic", "token");
   Socket.instances[0].receive({ type: "authentication", status: "success" });
-  client.initWebsocketConnection("ws://synthetic", "token");
-  Socket.instances[1].receive({ type: "authentication", status: "success" });
   expect(started).toEqual(ids.slice(0, 4));
   expect(getServices).toHaveBeenCalledTimes(2);
   expect(getHistory).toHaveBeenCalledOnce();
@@ -643,7 +672,7 @@ it.each(["complete", "logout", "replacement"])("bounds queued step inventories o
     useAuth().logout();
   } else if (outcome === "replacement") {
     client.initWebsocketConnection("ws://synthetic", "token");
-    Socket.instances[2].receive({ type: "authentication", status: "success" });
+    Socket.instances[1].receive({ type: "authentication", status: "success" });
     expect(started).toHaveLength(4);
   }
 

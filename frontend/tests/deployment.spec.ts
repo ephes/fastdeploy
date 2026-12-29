@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ServiceList from "../src/components/ServiceList.vue";
-import { initPinia, createEvent, stubActivity } from "./conftest";
+import { authenticate, initPinia, createEvent, stubActivity } from "./conftest";
 import { createWebsocketClient } from "../src/websocket";
 import { pythonToJavascript } from "../src/converters";
 import { useServices } from "../src/stores/service";
@@ -39,7 +39,7 @@ describe("Deployment Store Websocket", () => {
     const deploymentsStore = useDeployments();
     const websocketClient = createWebsocketClient();
     websocketClient.registerStore(deploymentsStore);
-    websocketClient.onAuthenticationMessage({ type: "authentication", status: "success" });
+    authenticate(websocketClient);
     websocketClient.onMessage(
       createEvent({ ...apiDeployment, type: "deployment" })
     );
@@ -109,7 +109,7 @@ describe("Deployment Store Actions", () => {
     const deploymentsStore = useDeployments();
     const websocketClient = createWebsocketClient();
     websocketClient.registerStore(deploymentsStore);
-    websocketClient.onAuthenticationMessage({ type: "authentication", status: "success" });
+    authenticate(websocketClient);
     servicesStore.fetchServiceToken = vi.fn().mockResolvedValue("service-token");
     let respond!: (value: any) => void;
     const client = {

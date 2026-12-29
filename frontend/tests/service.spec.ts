@@ -4,7 +4,7 @@ import { ServiceWithId } from "../src/typings";
 import { createWebsocketClient } from "../src/websocket";
 import { useServices } from "../src/stores/service";
 import { useAuth } from "../src/stores/auth";
-import { createEvent, initPinia, stubActivity } from "./conftest";
+import { authenticate, createEvent, initPinia, stubActivity } from "./conftest";
 import ServiceList from "../src/components/ServiceList.vue";
 
 const service: ServiceWithId = {
@@ -30,7 +30,7 @@ describe("Services via Store Websocket", () => {
     const servicesStore = useServices();
     const websocketClient = createWebsocketClient();
     websocketClient.registerStore(servicesStore);
-    websocketClient.onAuthenticationMessage({ type: "authentication", status: "success" });
+    authenticate(websocketClient);
     websocketClient.onMessage(createEvent(service));
     expect(servicesStore.services[service.id]).toStrictEqual(service);
   });
@@ -39,7 +39,7 @@ describe("Services via Store Websocket", () => {
     const servicesStore = useServices();
     const websocketClient = createWebsocketClient();
     websocketClient.registerStore(servicesStore);
-    websocketClient.onAuthenticationMessage({ type: "authentication", status: "success" });
+    authenticate(websocketClient);
     servicesStore.services[service.id] = service;
     websocketClient.onMessage(createEvent({ ...service, deleted: true }));
     expect(servicesStore.services).toStrictEqual({});

@@ -72,7 +72,6 @@ export function createWebsocketClient(): WebsocketClient {
    */
   let generation = 0;
   let authenticatedGeneration = -1;
-  let hasAuthenticated = false;
   // The token of the session, replaced when the session is extended: every
   // later (re)connection authenticates with it.
   let currentAccessToken = "";
@@ -243,31 +242,29 @@ export function createWebsocketClient(): WebsocketClient {
         if (authenticatedGeneration !== generation) {
           authenticatedGeneration = generation;
           websocketStore.serverWarning = "";
-          const reconnect = hasAuthenticated;
-          hasAuthenticated = true;
-          if (reconnect) {
-            const refreshGeneration = generation;
-            const isCurrentSession = rememberSession();
-            const ownsRefresh = () => !this.disposed && generation === refreshGeneration && isCurrentSession();
-            const services = useServices(), deployments = useDeployments(), steps = useSteps();
-            const relevant = new Set([...Object.keys(steps.stepsByDeployment), ...Object.keys(steps.fetchGenerations)]);
-            const refreshSteps = async () => {
-              for (const id of relevant) {
-                if (stepRefreshes.size >= MAX_PARALLEL_STEP_REFRESHES) await Promise.race(stepRefreshes);
-                if (!ownsRefresh()) return;
-                const refresh = steps.fetchStepsFromDeployment(Number(id), ownsRefresh)
-                  .catch(() => { /* Individual inventory failures must not stop the queue. */ })
-                  .finally(() => { stepRefreshes.delete(refresh); });
-                stepRefreshes.add(refresh);
-              }
-            };
-            // Store actions retain event-touched ids; all failures are observed.
-            void Promise.allSettled([
-              services.fetchServices(ownsRefresh), services.fetchServiceNames(ownsRefresh),
-              deployments.restoreHistory(ownsRefresh),
-              refreshSteps(),
-            ]);
-          }
+          // Events are not replayed: whatever was loaded before this subscription
+          // (also before the first one) may have missed a finish, so load it again.
+          const refreshGeneration = generation;
+          const isCurrentSession = rememberSession();
+          const ownsRefresh = () => !this.disposed && generation === refreshGeneration && isCurrentSession();
+          const services = useServices(), deployments = useDeployments(), steps = useSteps();
+          const relevant = new Set([...Object.keys(steps.stepsByDeployment), ...Object.keys(steps.fetchGenerations)]);
+          const refreshSteps = async () => {
+            for (const id of relevant) {
+              if (stepRefreshes.size >= MAX_PARALLEL_STEP_REFRESHES) await Promise.race(stepRefreshes);
+              if (!ownsRefresh()) return;
+              const refresh = steps.fetchStepsFromDeployment(Number(id), ownsRefresh)
+                .catch(() => { /* Individual inventory failures must not stop the queue. */ })
+                .finally(() => { stepRefreshes.delete(refresh); });
+              stepRefreshes.add(refresh);
+            }
+          };
+          // Store actions retain event-touched ids; all failures are observed.
+          void Promise.allSettled([
+            services.fetchServices(ownsRefresh), services.fetchServiceNames(ownsRefresh),
+            deployments.restoreHistory(ownsRefresh),
+            refreshSteps(),
+          ]);
         }
       } else if (answered !== undefined && answered !== currentAccessToken && currentUrl !== null) {
         // The refused token was already replaced (the session was extended

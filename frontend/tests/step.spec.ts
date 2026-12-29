@@ -5,7 +5,7 @@ import { useAuth } from "../src/stores/auth";
 import { useDeployments } from "../src/stores/deployment";
 import { INVENTORY_TIMEOUT_MS, useSteps } from "../src/stores/step";
 import { getClientWithoutAuth } from "../src/stores/httpClient";
-import { createEvent, initPinia } from "./conftest";
+import { authenticate, createEvent, initPinia } from "./conftest";
 
 const apiStep: object = {
   id: 1,
@@ -37,7 +37,7 @@ describe("Steps Store Websocket", () => {
     const stepsStore = useSteps();
     const websocketClient = createWebsocketClient();
     websocketClient.registerStore(stepsStore);
-    websocketClient.onAuthenticationMessage({ type: "authentication", status: "success" });
+    authenticate(websocketClient);
     websocketClient.onMessage(createEvent(apiStep));
     expect(stepsStore.steps[step.id]).toStrictEqual(step);
   });

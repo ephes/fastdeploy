@@ -1,7 +1,7 @@
 import type { ServiceWithId } from '../src/typings';
 import { vi } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
-import { createEvent, initPinia, stubActivity } from './conftest';
+import { authenticate, createEvent, initPinia, stubActivity } from './conftest';
 import ServiceList from '../src/components/ServiceList.vue';
 import { useServices } from '../src/stores/service';
 import { useDeployments } from '../src/stores/deployment';
@@ -207,7 +207,7 @@ it('asks for a new selection when a service is replaced during token issuance', 
   vi.stubGlobal('fetch', fetch);
   const websocket = createWebsocketClient();
   websocket.registerStore(store);
-  websocket.onAuthenticationMessage({ type: 'authentication', status: 'success' });
+  authenticate(websocket);
 
   await action(wrapper, 'Deploy', 'first').trigger('click');
   expect(store.client.post).toHaveBeenCalledTimes(1);
@@ -232,7 +232,7 @@ it('ignores a start acknowledgement for a deployment deleted while the POST was 
   const deployments = useDeployments();
   const websocket = createWebsocketClient();
   websocket.registerStore(deployments);
-  websocket.onAuthenticationMessage({ type: "authentication", status: "success" });
+  authenticate(websocket);
   vi.spyOn(store, 'fetchServiceToken').mockResolvedValue('synthetic-credential');
   const deleted = deferred<Response>();
   const unaffected = deferred<Response>();
@@ -444,7 +444,7 @@ it.each(['success', 'transport loss', 'HTTP conflict'])('settles a socket-confir
   store.client.delete = vi.fn().mockReturnValue(response.promise);
   const websocket = createWebsocketClient();
   websocket.registerStore(store);
-  websocket.onAuthenticationMessage({ type: 'authentication', status: 'success' });
+  authenticate(websocket);
   const first = store.deleteService(1);
   websocket.onMessage(createEvent({ ...store.services[1], type: 'service', deleted: true }));
   expect(store.services[1]).toBeUndefined();
@@ -471,7 +471,7 @@ it('settles a socket-confirmed deletion when HTTP returns 404 and a stale invent
   store.client.get = vi.fn().mockReturnValue(inventory.promise);
   const websocket = createWebsocketClient();
   websocket.registerStore(store);
-  websocket.onAuthenticationMessage({ type: 'authentication', status: 'success' });
+  authenticate(websocket);
 
   const deleting = store.deleteService(1);
   const refreshing = store.fetchServices();
