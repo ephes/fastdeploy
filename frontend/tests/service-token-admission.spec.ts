@@ -6,7 +6,7 @@ import { initPinia } from './conftest';
 
 const token = 'synthetic-credential';
 const valid = { service_token: token, token_type: 'bearer', jti: 'synthetic-id', expires_at: '2030-01-01T00:00:00Z' };
-const failure = 'Could not issue a service token. Check your permissions and inputs, then retry.';
+const failure = 'Could not issue a service token. Check the connection, your permissions and inputs, then retry.';
 
 beforeEach(initPinia);
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });

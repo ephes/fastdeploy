@@ -34,18 +34,30 @@ test('the follow checkbox keeps its native size beside a one-line label', async 
   expect((await page.locator('label.follow').boundingBox())!.height).toBeLessThan(30);
 });
 
-test('controls focused backwards from the end of the page stay clear of the sticky header', async ({ page }) => {
+test('controls focused backwards from the end of the page stay clear of the sticky header', async ({ page, browserName }) => {
   await login(page);
   await page.getByRole('button', { name: 'Delete fixture-30', exact: true }).focus();
-  for (let index = 0; index < 4 * 25; index++) {
-    await page.keyboard.press('Shift+Tab');
-    const covered = await page.evaluate(() => {
+  const covered: string[] = [];
+  let visited = 0;
+  // up to the header's own controls; WebKit reaches buttons and links only with Alt
+  const back = browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab';
+  for (; visited < 200; visited++) {
+    await page.keyboard.press(back);
+    const stop = await page.evaluate(() => {
       const focused = document.activeElement!;
-      const header = document.querySelector('.masthead')!.getBoundingClientRect();
-      return focused.getBoundingClientRect().top < header.bottom ? focused.getAttribute('aria-label') ?? focused.tagName : null;
+      const header = document.querySelector('.masthead')!;
+      if (header.contains(focused) || focused === document.body) return null;
+      return {
+        name: focused.getAttribute('aria-label') ?? focused.tagName,
+        covered: focused.getBoundingClientRect().top < header.getBoundingClientRect().bottom,
+      };
     });
-    expect(covered).toBeNull();
+    if (!stop) break;
+    // WebKit scrolls a text field to its caret and ignores scroll-padding
+    if (stop.covered && !(browserName === 'webkit' && stop.name === 'INPUT')) covered.push(stop.name);
   }
+  expect(visited).toBeGreaterThan(50);
+  expect(covered).toEqual([]);
 });
 
 test('the session bar asks for the password only', async ({ page }) => {

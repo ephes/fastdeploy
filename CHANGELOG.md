@@ -148,9 +148,11 @@ Upgrading an installation from `0378583` (installed before every change below ex
 - Web interface: fields without their own size rules look right again. The "Follow the running step" checkbox was
   stretched like a text field and squeezed its label onto three lines, and the bar shown before the session ends
   displayed the user name field meant only for password managers, which left little room for the password on a phone.
-- Web interface: controls reached backwards with the keyboard no longer hide below the sticky header.
+- Web interface: buttons and links reached backwards with the keyboard no longer hide below the sticky header.
 - Web interface: the service token page disables its button for non-administrators and says why, as the Services
   page already announced. The form could be filled in and was then refused.
+- Web interface: a deployment that cannot start because the server is unreachable no longer blames only permissions
+  and inputs; the message names the connection first.
 - A step a deploy script reports as `running` no longer counts as finished: `finished` stays null until its
   result arrives. The deployment page showed such a step with "0.0 s" instead of "running" and, like the
   progress on the Services page, counted one finished step too many. A result may now carry the same

@@ -397,11 +397,11 @@ it('shows fixed validation feedback locally and never leaks discarded errors to 
   await wrapper.get('form').trigger('submit');
   await page.router.push('/services/2'); await flushPromises();
   await wrapper.get('form').trigger('submit'); await flushPromises();
-  expect(wrapper.get('[role="alert"]').text()).toContain('Check your permissions and inputs');
+  expect(wrapper.get('[role="alert"]').text()).toContain('Check the connection, your permissions and inputs');
   expect(wrapper.text()).not.toContain('origin must not be empty');
   old.reject({ response: { status: 403 }, body: { detail: 'obsolete-first-error' } }); await flushPromises();
   expect(wrapper.text()).not.toContain('obsolete-first-error');
-  expect(wrapper.get('[role="alert"]').text()).toContain('Check your permissions and inputs');
+  expect(wrapper.get('[role="alert"]').text()).toContain('Check the connection, your permissions and inputs');
   expect(store.serviceTokenErrorMessage).toBe('');
   await page.router.push('/'); await flushPromises();
   expect(store.serviceTokenErrorMessage).toBe('');

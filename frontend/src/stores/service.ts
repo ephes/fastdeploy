@@ -288,7 +288,7 @@ export const useServices = defineStore("services", {
           ? "Service token issuance requires an administrator."
           : status === 404
           ? "The selected service no longer exists. Refresh services before retrying."
-          : "Could not issue a service token. Check your permissions and inputs, then retry.";
+          : "Could not issue a service token. Check the connection, your permissions and inputs, then retry.";
         if (onError) onError(message);
         else this.serviceTokenErrorMessage = message;
         return null;

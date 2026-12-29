@@ -84,7 +84,7 @@ async function getServiceToken() {
     });
     if (current !== generation || !isCurrentSession()) return;
     serviceToken.value = result;
-    if (!result && !tokenError.value) tokenError.value = 'Could not issue a service token. Check your permissions and inputs, then retry.';
+    if (!result && !tokenError.value) tokenError.value = 'Could not issue a service token. Check the connection, your permissions and inputs, then retry.';
   } catch {
     if (current === generation && isCurrentSession()) tokenError.value = 'Could not issue a service token. Try again.';
   } finally {
