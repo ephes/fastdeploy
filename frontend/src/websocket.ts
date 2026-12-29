@@ -16,6 +16,12 @@ const MAX_PARALLEL_STEP_REFRESHES = 4;
 const CONNECTION_OPEN_DEADLINE_MS = 15_000;
 const AUTHENTICATION_DEADLINE_MS = 15_000;
 const MAX_SERVER_WARNING_LENGTH = 256;
+/**
+ * Waits before each reconnect after a lost connection, about six minutes in all: a server restart is over
+ * after the first ones, a sleeping laptop, a network change or a reboot of the host takes longer. Giving up
+ * costs the user a new login, because the access token only lives in this page.
+ */
+export const RECONNECT_DELAYS_MS = [1, 1, 1, 2, 5, 10, 30, 30, 30, 60, 60, 60, 60].map(seconds => seconds * 1000);
 
 const readyState: { [key: number]: string } = {
   0: "CONNECTING",
@@ -434,13 +440,13 @@ export function createWebsocketClient(): WebsocketClient {
       try { connection.close(); } catch { /* The socket has already been retired. */ }
     }
 
-    if (client.retryCount >= 3) {
+    if (client.retryCount >= RECONNECT_DELAYS_MS.length) {
       websocketStore.connectionError = "Websocket reconnect attempts exhausted. Refresh to try again.";
       websocketStore.handling = websocketStore.connectionError;
       return;
     }
-    client.retryCount++;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const delay = RECONNECT_DELAYS_MS[client.retryCount++];
+    await new Promise((resolve) => setTimeout(resolve, delay));
     if (client.disposed || generation !== closingGeneration) return;
     client.initWebsocketConnection(websocketUrl, currentAccessToken);
   }

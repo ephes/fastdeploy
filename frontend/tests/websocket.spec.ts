@@ -2,7 +2,7 @@ import { vi, beforeEach, afterEach, it, expect } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import WebsocketStatus from "../src/components/WebsocketStatus.vue";
 import { initPinia } from "./conftest";
-import { createWebsocketClient } from "../src/websocket";
+import { createWebsocketClient, RECONNECT_DELAYS_MS } from "../src/websocket";
 import { useWebsocketStore } from "../src/stores/websocket";
 import { useAuth } from "../src/stores/auth";
 import { useSettings } from "../src/stores/config";
@@ -70,7 +70,7 @@ it("times out a silent websocket peer and uses only the bounded retries", async 
   vi.spyOn(console, "warn").mockImplementation(() => {});
   client.initWebsocketConnection("ws://synthetic", "token");
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt <= RECONNECT_DELAYS_MS.length; attempt++) {
     const socket = Socket.instances[attempt];
     const lateMessage = socket.onmessage;
     socket.readyState = 1;
@@ -82,14 +82,14 @@ it("times out a silent websocket peer and uses only the bounded retries", async 
     expect(socket.close).toHaveBeenCalledOnce();
     expect(status.connection).toBe("CLOSED");
     expect(status.authentication).toBe("not authenticated");
-    expect(status.connectionError).toBe(attempt < 3 ? "Websocket authentication timed out." : reconnectExhausted);
+    expect(status.connectionError).toBe(attempt < RECONNECT_DELAYS_MS.length ? "Websocket authentication timed out." : reconnectExhausted);
     lateMessage({ data: JSON.stringify({ type: "authentication", status: "failure" }) });
     expect(logout).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS[attempt] ?? 0);
   }
 
-  expect(Socket.instances).toHaveLength(4);
-  expect(client.retryCount).toBe(3);
+  expect(Socket.instances).toHaveLength(RECONNECT_DELAYS_MS.length + 1);
+  expect(client.retryCount).toBe(RECONNECT_DELAYS_MS.length);
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -99,7 +99,7 @@ it("retires sockets stuck before opening and uses only the bounded retries", asy
   vi.spyOn(console, "warn").mockImplementation(() => {});
   client.initWebsocketConnection("ws://synthetic", "token");
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt <= RECONNECT_DELAYS_MS.length; attempt++) {
     const socket = Socket.instances[attempt];
     const lateOpen = socket.onopen;
     await vi.advanceTimersByTimeAsync(14999);
@@ -108,14 +108,14 @@ it("retires sockets stuck before opening and uses only the bounded retries", asy
     await vi.advanceTimersByTimeAsync(1);
     expect(socket.close).toHaveBeenCalledOnce();
     expect(status.connection).toBe("CLOSED");
-    expect(status.connectionError).toBe(attempt < 3 ? "Websocket connection timed out." : reconnectExhausted);
+    expect(status.connectionError).toBe(attempt < RECONNECT_DELAYS_MS.length ? "Websocket connection timed out." : reconnectExhausted);
     lateOpen({ target: socket });
     expect(socket.send).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS[attempt] ?? 0);
   }
 
-  expect(Socket.instances).toHaveLength(4);
-  expect(client.retryCount).toBe(3);
+  expect(Socket.instances).toHaveLength(RECONNECT_DELAYS_MS.length + 1);
+  expect(client.retryCount).toBe(RECONNECT_DELAYS_MS.length);
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -168,19 +168,58 @@ it("retains the bounded warning from the authenticated socket until its replacem
   expect(domain.onMessage).not.toHaveBeenCalled();
 });
 
+it("reconnects after a network outage of several minutes", async () => {
+  const client = createWebsocketClient();
+  for (const store of [useServices(), useDeployments()]) {
+    store.client = { get: vi.fn().mockResolvedValue([]) } as any;
+  }
+  const status = useWebsocketStore();
+  const open = (socket: Socket) => {
+    socket.readyState = 1;
+    socket.onopen({ target: socket });
+    socket.receive({ type: "authentication", status: "success" });
+  };
+  const drop = (socket: Socket) => {
+    socket.readyState = Socket.CLOSED;
+    void socket.onclose({ target: socket, code: 1006 });
+  };
+  client.initWebsocketConnection("ws://synthetic", "token");
+  open(Socket.instances[0]);
+  drop(Socket.instances[0]);
+
+  // Every attempt is refused at once while the network is away.
+  let seen = 1;
+  for (let second = 0; second < 180; second++) {
+    await vi.advanceTimersByTimeAsync(1000);
+    for (; seen < Socket.instances.length; seen++) drop(Socket.instances[seen]);
+  }
+  expect(status.isOnline).toBe(false);
+  expect(status.connectionError).toBe("");
+  // A long outage must not cause a steady stream of attempts.
+  expect(seen).toBeLessThan(12);
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  open(Socket.instances.at(-1)!);
+  await flushPromises();
+  expect(status.isOnline).toBe(true);
+  expect(client.retryCount).toBe(0);
+  client.dispose();
+});
+
 it("alerts operators when abnormal closes exhaust the reconnect budget", async () => {
   const client = createWebsocketClient();
   const status = mount(WebsocketStatus);
   const logout = vi.spyOn(useAuth(), "logout");
   client.initWebsocketConnection("ws://synthetic", "token");
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt <= RECONNECT_DELAYS_MS.length; attempt++) {
     expect(Socket.instances).toHaveLength(attempt + 1);
     const socket = Socket.instances[attempt];
     socket.readyState = Socket.CLOSED;
     const disconnected = socket.onclose({ target: socket, code: 1006, reason: "synthetic detail" });
-    await vi.advanceTimersByTimeAsync(999);
-    if (attempt < 3) {
+    const delay = RECONNECT_DELAYS_MS[attempt] ?? 1000;
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    if (attempt < RECONNECT_DELAYS_MS.length) {
       expect(status.find('[role="alert"]').exists()).toBe(false);
       expect(Socket.instances).toHaveLength(attempt + 1);
     }
@@ -188,15 +227,15 @@ it("alerts operators when abnormal closes exhaust the reconnect budget", async (
     await disconnected;
   }
 
-  expect(Socket.instances).toHaveLength(4);
-  expect(client.retryCount).toBe(3);
+  expect(Socket.instances).toHaveLength(RECONNECT_DELAYS_MS.length + 1);
+  expect(client.retryCount).toBe(RECONNECT_DELAYS_MS.length);
   expect(vi.getTimerCount()).toBe(0);
   expect(logout).not.toHaveBeenCalled();
   expect(status.get('[role="alert"]').text()).toBe(reconnectExhausted);
   expect(status.find(".websocket.offline").exists()).toBe(true);
 
   client.initWebsocketConnection("ws://synthetic", "token");
-  const recovered = Socket.instances[4];
+  const recovered = Socket.instances.at(-1)!;
   recovered.readyState = 1;
   recovered.onopen({ target: recovered });
   recovered.receive({ type: "authentication", status: "success" });

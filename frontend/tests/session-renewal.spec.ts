@@ -13,6 +13,7 @@ import { useServices } from "../src/stores/service";
 import { useDeployments } from "../src/stores/deployment";
 import { useWebsocketStore } from "../src/stores/websocket";
 import { formatRemaining, MAX_TIMER_DELAY_MS, SESSION_WARNING_MS, tokenExpiry } from "../src/sessionExpiry";
+import { RECONNECT_DELAYS_MS } from "../src/websocket";
 
 vi.mock("vue-router", () => ({
   useRouter: () => ({ push: vi.fn(), currentRoute: { value: null } }),
@@ -335,7 +336,7 @@ describe("Session renewal", () => {
       await auth.renewSession();
       expect(socket.sent).toStrictEqual([credentials(oldToken), credentials(newToken)]);
       // this was the last reconnect the old token had left
-      auth.websocketClient!.retryCount = 3;
+      auth.websocketClient!.retryCount = RECONNECT_DELAYS_MS.length;
 
       socket.receive({ type: "authentication", status: "failure" });
       void socket.drop();

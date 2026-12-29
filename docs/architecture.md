@@ -356,7 +356,7 @@ Each new browser socket has 15 seconds to open. If it stays pending, the browser
 shows `Websocket connection timed out.` and retires the socket using the normal
 reconnect budget. Opening cancels that deadline and starts authentication.
 If sending WebSocket credentials throws, the browser retires the socket, shows
-`Unable to send websocket credentials.`, and uses the same three-attempt reconnect
+`Unable to send websocket credentials.`, and uses the same reconnect
 budget as a normal close. Retrying does not wait for a close event from that socket.
 The diagnostic contains no credentials or transport exception details.
 After successfully sending credentials, each browser socket waits up to 15 seconds
@@ -365,7 +365,10 @@ cancels whichever deadline is active. A valid authentication reply ends the
 authentication deadline. If the peer stays silent, the browser
 retires the socket and uses the same bounded reconnect path. The HTTP login
 stays active on timeout.
-If the connection still drops after three retries, the dashboard shows
+After a lost connection the browser retries with growing waits, three times after one second each and
+then up to a minute apart, for about six minutes (`RECONNECT_DELAYS_MS` in `frontend/src/websocket.ts`).
+That covers a laptop waking up, a network change and a reboot of the host. An authenticated connection restores
+the full budget. If every retry fails, the dashboard shows
 `Websocket reconnect attempts exhausted. Refresh to try again.` alongside its offline
 indicator. Refresh the page to establish a fresh connection and reload current state.
 Starting a fresh connection or ending the session clears the alert.
