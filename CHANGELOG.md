@@ -142,6 +142,10 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- A step a deploy script reports as `running` no longer counts as finished: `finished` stays null until its
+  result arrives. The deployment page showed such a step with "0.0 s" instead of "running" and, like the
+  progress on the Services page, counted one finished step too many. A result may now carry the same
+  `started` as the progress report of its step (was refused with 409).
 - A successful run is no longer recorded as failed because of one lost database connection or an odd
   character: `POST /steps/` answers unexpected failures with 500 instead of 400, so the deploy task
   repeats the report (400 remains for reports the deployment refuses), and the task replaces NUL

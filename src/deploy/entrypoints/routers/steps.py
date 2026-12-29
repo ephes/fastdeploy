@@ -33,8 +33,8 @@ async def process_step_result(
 
     Reporting is idempotent: sending the same result again (same name, started
     timestamp, state and message) changes nothing and is answered like the first
-    report. The same name and started timestamp with a different state or message
-    is rejected with 409 Conflict.
+    report. The same name and started timestamp as a reported result with a
+    different state or message is rejected with 409 Conflict.
 
     A refused report (for example for a finished deployment) is answered with 400,
     an unexpected failure (for example a lost database connection) with 500, so the

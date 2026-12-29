@@ -302,7 +302,7 @@ async def test_process_step_runner_sequence(result, app, uow, publisher, valid_d
         ("upload", result, "upload finished"),
     ]
     headers = {"authorization": f"Bearer {valid_deploy_token_in_db}"}
-    responses, states_after = [], []
+    responses, states_after, finished_after = [], [], []
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         for position, (name, state, message) in enumerate(lines):
             started = t0 + timedelta(seconds=position)
@@ -316,7 +316,9 @@ async def test_process_step_runner_sequence(result, app, uow, publisher, valid_d
             response = await client.post(app.url_path_for("process_step_result"), json=payload, headers=headers)
             responses.append((response.status_code, response.json()))
             async with uow:
-                states_after.append([step.state for step in await planned_steps()])
+                steps = await planned_steps()
+                states_after.append([step.state for step in steps])
+                finished_after.append([step.finished is not None for step in steps])
 
     assert responses == [(200, {"detail": "step processed"})] * len(lines)
     next_state = "running" if result == "success" else "pending"
@@ -326,6 +328,8 @@ async def test_process_step_runner_sequence(result, app, uow, publisher, valid_d
         ["success", "running", "pending"],
         ["success", result, next_state],
     ]
+    # a step has a finished timestamp exactly when it has a result
+    assert finished_after == [[state in ("success", "failure") for state in states] for states in states_after]
     async with uow:
         steps = await planned_steps()
         assert [(step.name, step.message) for step in steps[:2]] == [("dump", "dumped"), ("upload", "upload finished")]

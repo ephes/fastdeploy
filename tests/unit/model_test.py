@@ -261,11 +261,13 @@ async def test_runner_sequence_of_progress_and_result_reports(result):
     assert deployment.process_step(make_report("build", t0, state="running", message="building")) == [build]
     assert [step.state for step in deployment.steps] == ["running", "pending", "pending"]
     assert build.message == "building"
+    assert (build.started, build.finished) == (t0, None)  # still running, so not finished
     # the same progress report again (lost response) changes nothing
     assert deployment.process_step(make_report("build", t0, state="running", message="building")) == []
 
     assert deployment.process_step(make_report("build", t0 + timedelta(seconds=1), message="built")) == [test, build]
     assert [step.state for step in deployment.steps] == ["success", "running", "pending"]
+    assert build.finished is not None
 
     # progress of the step that was advanced to running, then its result
     t2 = t0 + timedelta(seconds=2)
@@ -285,10 +287,26 @@ async def test_progress_report_of_unplanned_step_gets_its_result():
     t0 = datetime.now(timezone.utc)
     progress = make_report("backup", t0, state="running")
     assert deployment.process_step(progress) == [progress]
+    assert progress.finished is None
     deployment.steps.append(progress)
 
     assert deployment.process_step(make_report("backup", t0 + timedelta(seconds=1), message="done")) == [progress]
     assert (progress.state, progress.message) == ("success", "done")
+
+
+async def test_result_may_carry_the_start_of_its_progress_report():
+    """An API client may report the real start of a step with its progress and with its result."""
+    deployment = make_running_deployment([model.Step(id=1, name="build", deployment_id=1, state="running")])
+    [build] = deployment.steps
+    started = datetime.now(timezone.utc)
+    deployment.process_step(make_report("build", started, state="running", message="building"))
+
+    assert deployment.process_step(make_report("build", started, message="built")) == [build]
+    assert (build.state, build.started, build.message) == ("success", started, "built")
+    # the progress report arriving again after the result changes nothing
+    with pytest.raises(model.StepReportConflict):
+        deployment.process_step(make_report("build", started, state="running", message="building"))
+    assert (build.state, build.message) == ("success", "built")
 
 
 @pytest.mark.parametrize("result", ["success", "failure"])

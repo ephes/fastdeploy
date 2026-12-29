@@ -333,7 +333,7 @@ REPORTED_STEP_STATES = ("running", "success", "failure")
 
 class StepReportConflict(ValueError):
     """
-    Raised when a step report repeats an already processed report (same step
+    Raised when a step report repeats an already reported result (same step
     name and started timestamp) but with a different state or message.
     """
 
@@ -481,8 +481,8 @@ class Deployment(EventsMixin):
         Returns a new list of steps that have been modified. It is empty for a
         repeated report of an already processed step (same name and started
         timestamp, same state and message), so processing a report is idempotent.
-        A repeated report with a different state or message raises
-        ``StepReportConflict``.
+        A report that repeats a step's result with a different state or message
+        raises ``StepReportConflict``. Only a result sets the finished timestamp.
 
         * Find out whether the step is already known
         * If it's a known pending step, update the pending steps state and add
@@ -506,21 +506,22 @@ class Deployment(EventsMixin):
         modified_steps: list[Step] = []
 
         # A report that was already processed is sent again when its response got
-        # lost. A processed step has a finished timestamp (planned steps that no
-        # report touched have none) and keeps the reported started timestamp, so
-        # name and started identify the report; steps that merely share a name
-        # differ in it.
+        # lost. A processed step keeps the reported started timestamp, so name and
+        # started identify the report; steps that merely share a name differ in it.
         if reported_started is not None:
             for processed_step in steps:
-                if processed_step.finished is None or processed_step.started is None:
+                if processed_step.started is None:
                     continue
                 if processed_step.name != step.name or as_utc(processed_step.started) != reported_started:
                     continue
-                if (processed_step.state, processed_step.message or "") != (step.state, step.message or ""):
+                if (processed_step.state, processed_step.message or "") == (step.state, step.message or ""):
+                    return []
+                if processed_step.finished is not None:
                     raise StepReportConflict(deployment_id=self.id, name=step.name)
-                return []
 
         step.started = reported_started
+        # a progress report does not end the step
+        step.finished = datetime.now(timezone.utc) if step.state != "running" else None
 
         # find out whether the step is already known
         known_step = None
@@ -548,13 +549,12 @@ class Deployment(EventsMixin):
 
         if known_step is None:
             # if it's an unknown step, create a new step
-            step.finished = datetime.now(timezone.utc)
             step.deployment_id = self.id
             modified_steps.append(step)
         else:
             # if it's a known step, update it
             known_step.started = step.started
-            known_step.finished = datetime.now(timezone.utc)
+            known_step.finished = step.finished
             known_step.state = step.state
             known_step.message = step.message
             modified_steps.append(known_step)

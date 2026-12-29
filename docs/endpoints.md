@@ -461,8 +461,8 @@ has started; a progress report), `success` and `failure` (its result). `pending`
 rejected with **422** before any step changes or events; `pending` is the state of a planned step and
 is never reported. Direct domain processing rejects them with `ValueError` before mutation.
 
-A `running` report marks its step as running and updates its message; it never advances another
-planned step and never changes a step that already has a result. Only steps that are pending or
+A `running` report marks its step as running and updates its message; the step's `finished` stays
+null until its result arrives. It never advances another planned step and never changes a step that already has a result. Only steps that are pending or
 running are looked up by name, so a `running` report that arrives after the result of a step of the
 same name is stored as a separate step, and the result stays as reported. A `success` result moves the
 next planned step to `running`.
@@ -477,9 +477,9 @@ characters and lone surrogates in messages with U+FFFD.
 Reporting a step is idempotent, so the deploy task can safely repeat a report whose response was lost. A
 report is identified by its `name` and `started` timestamp (a `started` without a timezone counts as
 server local time): sending the same result again (same `state` and `message`) changes nothing, adds no step, broadcasts no event and gets the same response. The same
-`name` and `started` with a different `state` or `message` is rejected with **409 Conflict**, so a
-progress report and the result of a step need different `started` timestamps (the deploy task stamps
-every script line with its own). Steps that share a name but have different `started` timestamps are
+`name` and `started` as a reported result with a different `state` or `message` is rejected with
+**409 Conflict**. The result of a step may carry the `started` of its progress report (the deploy task
+stamps every script line with its own). Steps that share a name but have different `started` timestamps are
 separate steps. Another report the deployment refuses, for example because it has already finished, returns **400**,
 and an unexpected failure, for example a lost database connection, returns **500**, which the deploy task repeats.
 Both carry `{"detail": "Something went wrong"}`. The route logs the deployment ID and exception class name
