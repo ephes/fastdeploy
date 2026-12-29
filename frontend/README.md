@@ -202,7 +202,8 @@ GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249 (eight affected package nodes).
 Replacing a socket retires its callbacks and pending reconnect waits. Only the
 current socket can authenticate or update stores. After every authentication of a new
 socket, also the first one after login (events before it are not replayed),
-services refresh immediately. Deployment history restores the visible window. While a service
+services refresh immediately. An open deployment page reloads its own record unless its finish is
+known, since the history window need not contain it. Deployment history restores the visible window. While a service
 filter (valid or invalid) is shown, or when a filter interrupts the refresh, recovery of the shared
 all-services history stays pending. It completes, to the depth that history had, when global history
 opens or the history view is left. Leaving a filtered history also returns the shared window to all

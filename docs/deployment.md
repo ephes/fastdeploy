@@ -591,7 +591,8 @@ After a new websocket authenticates (the first one after login as well as every
 replacement), the client refreshes services,
 available names, the deployment history (the pages already loaded, or the first
 page of the last history filter when none was loaded) and previously hydrated
-deployment steps, whether or not a view showing them is mounted. Repeated
+deployment steps, whether or not a view showing them is mounted. An open deployment
+page also reloads its own record unless its finish is known. Repeated
 authentication on one socket coalesces into one refresh. History refresh is
 bounded by the number of pages already visible; it does not drain older history.
 If a history refresh loses ownership (another socket replacement or logout) after

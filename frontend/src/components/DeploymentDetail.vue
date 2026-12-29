@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
-import { useDeployments } from '../stores/deployment';
+import { POSTGRES_INTEGER_MAX, useDeployments } from '../stores/deployment';
 import { useSteps } from '../stores/step';
 import { useServices } from '../stores/service';
 import { rememberSession } from '../stores/session';
+import { useWebsocketStore } from '../stores/websocket';
 import { formatDateTime, formatDuration, stepLabel } from '../format';
 import { deploymentResult, resultBadge } from '../deploymentResult';
 import { useNow } from '../useNow';
@@ -16,6 +17,7 @@ const deploymentStore = useDeployments();
 const deployment = computed(() => deploymentStore.deployments[deploymentId.value]);
 const stepsStore = useSteps();
 const serviceStore = useServices();
+const websocketStore = useWebsocketStore();
 const now = useNow(1000);
 const steps = computed(() => stepsStore.getStepsByDeployment(deploymentId.value));
 const stepsVisible = computed(() => stepsStore.inventoryComplete[deploymentId.value] || (!loading.value && !error.value));
@@ -90,17 +92,20 @@ watch(
   { flush: 'post' },
 );
 onMounted(() => { if (followRunningStep.value) scrollToStep(scrollTargetId.value); });
-/** The deployment record is being loaded because the page opened without it (reload, bookmark). */
+/** The deployment record is being loaded: the page opened without it (reload, bookmark) or a new subscription began. */
 const recordLoading = ref(false);
 const recordError = ref(false);
 /** The server confirmed that no such deployment exists. */
 const recordMissing = ref(false);
 let recordVisit = 0;
-async function fetchRecord(id: number) {
+async function fetchRecord() {
+  const id = deploymentId.value;
+  if (!Number.isInteger(id) || id <= 0 || id > POSTGRES_INTEGER_MAX) return;
   const visit = ++recordVisit;
   const isCurrentSession = rememberSession();
   const owns = () => visit === recordVisit && deploymentId.value === id && isCurrentSession();
   recordLoading.value = true;
+  recordError.value = false;
   try {
     const exists = await deploymentStore.fetchDeployment(id);
     if (owns()) recordMissing.value = !exists;
@@ -119,10 +124,15 @@ watch([deploymentId, () => !!deployment.value?.finished], ([id, finished], [prev
     recordLoading.value = false;
     recordError.value = false;
     recordMissing.value = false;
-    if (!deployment.value && Number.isInteger(id) && id > 0 && id <= 2147483647) void fetchRecord(id);
+    if (!deployment.value) void fetchRecord();
   }
   if (id !== previousId || (finished && !wasFinished)) void fetchSteps();
 }, { immediate: true });
+// Events are not replayed, and the refresh after an authentication only covers the history window,
+// which need not contain this deployment: load it again unless its finish is already known.
+watch(() => websocketStore.authentication, status => {
+  if (status === 'authenticated' && !deployment.value?.finished) void fetchRecord();
+});
 onBeforeUnmount(() => {
   refresh?.abort();
   deploymentStore.displayedDeploymentId = null;
@@ -161,8 +171,8 @@ onBeforeUnmount(() => {
         <dd>{{ deployment.user }} <span class="muted">via {{ deployment.origin }}</span></dd>
       </div>
     </dl>
-    <p v-else-if="recordError" class="notice">Could not load this deployment's details. Refresh to try again.</p>
-    <p v-else-if="recordMissing || (!recordLoading && !loading && !error)" class="notice">Deployment not found in loaded history.</p>
+    <p v-if="recordError && !deployment?.finished" class="notice">Could not load this deployment's details. Refresh to try again.</p>
+    <p v-else-if="!deployment && (recordMissing || (!recordLoading && !loading && !error))" class="notice">Deployment not found in loaded history.</p>
     <p v-if="loading" role="status">Loading steps…</p>
     <div v-else-if="error && (deployment || !recordMissing)" role="alert">{{ error }} <button @click="fetchSteps">Retry</button></div>
     <div v-if="stepsVisible && steps.length" class="progress">

@@ -480,7 +480,8 @@ A cached terminal deployment cannot regress to unfinished through a delayed star
 event. Deletion events remain effective; reconnect REST remains authoritative.
 The first websocket authentication after login refreshes the same state as a reconnect:
 the server does not replay events, so a finish published between the first page load and
-the subscription would otherwise stay invisible.
+the subscription would otherwise stay invisible. The deployment page reloads its own row
+at the same moment unless its finish is known, because the history window need not contain it.
 A reconnect restores the previously visible history depth up to 200 rows. If
 another disconnect interrupts paging, the next reconnect retries that depth for
 the same filter. Selecting a different service or explicitly reloading the list

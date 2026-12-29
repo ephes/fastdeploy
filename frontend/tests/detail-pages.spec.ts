@@ -10,6 +10,8 @@ import { useAuth } from '../src/stores/auth';
 import { useServices } from '../src/stores/service';
 import { useDeployments } from '../src/stores/deployment';
 import { useSteps } from '../src/stores/step';
+import { useWebsocketStore } from '../src/stores/websocket';
+import { createWebsocketClient } from '../src/websocket';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -651,6 +653,79 @@ describe('deployment detail opened without its record (reload, bookmark)', () =>
     const wrapper = page.mount();
     await flushPromises();
     expect(get).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it.each(['first authentication', 'reconnect'])('shows a finish missed before the %s for a deployment below the first history page', async (when) => {
+    const page = await setup(DeploymentDetail, '/deployments/7');
+    const services = useServices(), deployments = useDeployments(), steps = useSteps();
+    let finished: string | null = null;
+    const get = vi.fn(async (url: string) => {
+      if (url === 'deployments/?limit=1&before_id=8') return [row(7, finished)];
+      if (url.startsWith('deployments/')) return Array.from({ length: 50 }, (_, index) => row(57 - index, '2026-12-01T10:01:00Z'));
+      if (url.startsWith('steps/')) {
+        return [{ id: 1, deployment_id: 7, name: 'copy', state: finished ? 'success' : 'running', message: '', started: '2026-12-01T10:00:00Z', finished }];
+      }
+      return [];
+    });
+    for (const store of [services, deployments, steps]) store.client = { get } as any;
+    const sockets: any[] = [];
+    vi.stubGlobal('WebSocket', class { readyState = 1; close() {} constructor() { sockets.push(this); } });
+    const client = createWebsocketClient();
+    const authenticate = () => sockets.at(-1).onmessage({ data: JSON.stringify({ type: 'authentication', status: 'success' }) });
+    const wrapper = page.mount();
+    try {
+      client.initWebsocketConnection('ws://synthetic', 'token');
+      await flushPromises();
+      if (when === 'reconnect') {
+        authenticate(); await flushPromises();
+        client.initWebsocketConnection('ws://synthetic', 'token'); await flushPromises();
+      }
+      expect(wrapper.get('.badge.state').text()).toBe('Running');
+
+      finished = '2026-12-01T10:02:00Z'; // published while this client was not subscribed
+      authenticate(); await flushPromises();
+      expect(deployments.historyIds).toHaveLength(50);
+      expect(deployments.historyIds).not.toContain(7);
+      expect(wrapper.get('.badge.state').text()).toBe('Succeeded');
+
+      get.mockClear(); // a known finish is final
+      client.initWebsocketConnection('ws://synthetic', 'token'); await flushPromises();
+      authenticate(); await flushPromises();
+      expect(get.mock.calls.filter(([url]) => url.startsWith('deployments/?limit=1&'))).toEqual([]);
+    } finally {
+      client.dispose();
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says so when an open deployment cannot be loaded again, until its finish is known', async () => {
+    let offline = false;
+    const { wrapper } = await open('/deployments/5', async () => { if (offline) throw new Error('offline'); return [row(5)]; });
+    await flushPromises();
+    const notice = "Could not load this deployment's details";
+    expect(wrapper.text()).not.toContain(notice);
+    offline = true;
+    useWebsocketStore().authentication = 'authenticated'; await flushPromises();
+    expect(wrapper.get('.badge.state').text()).toBe('Running');
+    expect(wrapper.text()).toContain(notice);
+    useDeployments().onMessage({ type: 'deployment', id: 5, serviceId: 3, started: new Date('2026-12-01T10:00:00Z'),
+      finished: new Date('2026-12-01T10:02:00Z'), origin: 'event-origin', user: 'event-user' } as any);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain(notice);
+    wrapper.unmount();
+  });
+
+  it('replaces a record request still pending when the subscription begins', async () => {
+    const early = deferred<unknown>(); const later = deferred<unknown>();
+    const responses = [early.promise, later.promise];
+    const { wrapper } = await open('/deployments/5', () => responses.shift()!);
+    useWebsocketStore().authentication = 'authenticated'; await flushPromises();
+    early.resolve([row(5)]); await flushPromises();
+    expect(wrapper.text()).not.toContain('Deployment not found');
+    later.resolve([row(5, '2026-12-01T10:01:00Z')]); await flushPromises();
+    expect(wrapper.get('.badge.state').text()).toBe('Finished');
     wrapper.unmount();
   });
 });
