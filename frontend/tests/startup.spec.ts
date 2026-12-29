@@ -20,7 +20,13 @@ beforeEach(() => {
   vi.stubEnv('VITE_WEBSOCKET_URL_PROD', websocket);
 });
 
-afterEach(() => vi.unstubAllEnvs());
+const browser = window as unknown as { happyDOM: { setURL(url: string): void } };
+const testUrl = window.location.href;
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  browser.happyDOM.setURL(testUrl);
+});
 
 it.each(['VITE_API_BASE_PROD', 'VITE_WEBSOCKET_URL_PROD'])(
   'stops startup before app creation when %s is missing',
@@ -32,6 +38,19 @@ it.each(['VITE_API_BASE_PROD', 'VITE_WEBSOCKET_URL_PROD'])(
     expect(createApp).not.toHaveBeenCalled();
   },
 );
+
+it.each([
+  ['http://127.0.0.1:8000', undefined, 'ws://127.0.0.1:8000/deployments/ws'],
+  ['https://deploy.example.test', ' ', 'wss://deploy.example.test/deployments/ws'],
+])('talks to its own origin %s when built without endpoints', async (origin, unset, expectedWebsocket) => {
+  browser.happyDOM.setURL(`${origin}/static/login`);
+  vi.stubEnv('VITE_API_BASE_PROD', unset);
+  vi.stubEnv('VITE_WEBSOCKET_URL_PROD', unset);
+  await import('../src/main');
+  const { useSettings } = await import('../src/stores/config');
+  expect(useSettings().api).toBe(origin);
+  expect(useSettings().websocket).toBe(expectedWebsocket);
+});
 
 it.each([
   ['VITE_API_BASE_PROD', 'wss://example.test/api'],

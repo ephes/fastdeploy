@@ -12,65 +12,104 @@ To install or update FastDeploy itself, run `just deploy-one fastdeploy` from th
 
 - Python 3.11.5+ (fully compatible with Python 3.15; production runs 3.15.3)
 - PostgreSQL
-- Node.js and npm (for frontend development)
+- Node.js and npm (for the web interface)
 - uv (for Python package management)
 - just (task runner; the mypy pre-commit hook runs `just typecheck`, so `just` and `uv` must be on `PATH`)
 
 ## Quick Start
 
-Run these commands in the FastDeploy checkout for local development. Every backend command needs a
-`.env` with `SECRET_KEY` and `PATH_FOR_DEPLOY` (see [Configuration](#configuration)).
+fastDeploy is not published on PyPI. The package called `fastdeploy` there is a different project, so
+work with a checkout of this repository.
+
+The PostgreSQL programs `initdb`, `postgres`, `psql` and `pg_dump` must be on `PATH`. Homebrew's versioned
+packages and Debian keep them elsewhere; with Homebrew, for example, run
+`export PATH="$(brew --prefix postgresql@17)/bin:$PATH"` in every terminal you use.
+
+The commands are for bash and zsh; fish users can start `bash` first. In zsh, the macOS default, run
+`setopt interactivecomments` in every new terminal: without it, pasted `# comments` become arguments and
+commands fail.
 
 ```shell
-# Install dependencies
+git clone https://github.com/ephes/fastdeploy.git
+cd fastdeploy
 just install
-source .venv/bin/activate  # `just dev` needs it; fish: .venv/bin/activate.fish
-
-# Build the web interface once; the backend serves frontend/dist
+source .venv/bin/activate
 (cd frontend && npm ci && npm run build)
-
-# Initialize and setup database
-just db-init        # First time only
-just db-start       # In a separate terminal
-just db-create      # Create deploy and deploy_test databases
-just createuser     # Create initial user
-
-# Start all development services
-just dev            # Starts fastapi, frontend, docs, and PostgreSQL if needed
-
-# Note: The project uses a src layout for Python code.
-# The backend package 'deploy' is located at src/deploy/
 ```
 
-## Installation for development
+Write the settings for local development with the example services and create the database directory:
 
-### Create a venv & activate it and install the dev requirements
 ```shell
-uv venv -p python3.15  # or python3.14, python3.13, python3.12, python3.11
-source .venv/bin/activate  # or .venv/bin/activate.fish for fish shell
+cat >> .env <<EOF
+SECRET_KEY=$(openssl rand -hex 32)
+PATH_FOR_DEPLOY="$PATH"
+ORIGINS='["http://localhost:5173"]'
+SERVICES_ROOT=services_development
+SERVICE_TOKEN_ADMIN_USERS='["$USER"]'
+SUDO_USER=$USER
+EOF
+just db-init
+```
+
+Start PostgreSQL in a second terminal and leave it running:
+
+```shell
+cd fastdeploy
+just db-start
+```
+
+Back in the first terminal, create the databases and your user. Accept the suggested user
+name: `.env` makes it an administrator, and only administrators can start deployments in the
+web interface.
+
+```shell
+just db-create
+just createuser
+```
+
+Then load the example services, generate the API description for the documentation and start everything:
+
+```shell
+just syncservices
+just docs-openapi
+just dev
+```
+
+Open <http://localhost:5173>, log in, choose **Services** and deploy `dummy`: its steps appear
+one after the other. <http://localhost:8000> shows the interface built above, as an installed
+fastDeploy does, and <http://localhost:8001> the documentation.
+
+`SUDO_USER=$USER` runs the deploy scripts as yourself; your account must be allowed to use `sudo`,
+which then asks for no password. If a deployment fails with `deploy script exited with code 1`,
+see [Troubleshooting](docs/deployment.md#troubleshooting).
+
+### Without just
+
+`just install` and the `db-*` recipes run these commands. Create `.env` as above before
+`commands.py`; it needs the settings. Any Python from 3.11 works, and `commands.py createuser` also
+creates the tables.
+
+```shell
+uv venv -p python3.15
+source .venv/bin/activate
 uv sync
-```
-
-### Set up the database
-
-#### Using justfile (recommended):
-```shell
-just db-init        # Initialize PostgreSQL database
-just db-start       # Start PostgreSQL (in a different terminal)
-just db-create      # Create deploy and deploy_test databases
-just createuser     # Create initial user and tables
-just syncservices   # Sync services from filesystem to database
-```
-
-#### Or manually:
-```shell
 initdb databases/postgres
-postgres -D databases/postgres  # in a different terminal tab
+postgres -D databases/postgres
+```
+
+PostgreSQL keeps running, so continue in a second terminal:
+
+```shell
+cd fastdeploy
+source .venv/bin/activate
 createdb deploy
 createuser deploy
-python commands.py createuser  # will also create the tables
+python commands.py createuser
+```
 
-# Create a test database and copy the schema over
+Create a test database and copy the schema over:
+
+```shell
 createdb deploy_test
 (
   set -e
@@ -92,14 +131,16 @@ schema copy.
 
 ### Environment Variables
 
-fastDeploy uses environment variables for configuration. Create a `.env` file in the project root:
+fastDeploy reads its settings from environment variables and from the file `.env` in the project root.
+Only `SECRET_KEY` and `PATH_FOR_DEPLOY` are required; the other lines are examples, most of them showing the default:
 
 ```shell
-# Required
 # Required, at least 32 bytes: set the output of `openssl rand -hex 32`
 SECRET_KEY=
-PATH_FOR_DEPLOY=/path/to/deploy
+# Required: PATH variable for deploy scripts; must include the directory of `sudo`
+PATH_FOR_DEPLOY=/usr/local/bin:/usr/bin:/bin
 DATABASE_URL=postgresql+asyncpg:///deploy
+SERVICES_ROOT=services  # Directory with the services
 
 # Deployment configuration
 DEPLOYMENT_MAX_RUNTIME_SECONDS=1800  # Deploy output/reporting and process exit; finite >0, <=86400 seconds
@@ -348,7 +389,8 @@ This project uses [mkdocs.org](https://www.mkdocs.org) with [material theme](htt
 ### Building and serving documentation
 
 ```shell
-# Serve documentation locally
+# Serve documentation locally; the start page shows the generated OpenAPI schema
+just docs-openapi
 just docs-serve           # Available at http://localhost:8001
 
 # Build documentation from a fresh checkout with local test settings.
@@ -356,7 +398,7 @@ just docs-serve           # Available at http://localhost:8001
 mkdir -p frontend/dist
 SECRET_KEY=docs-only-key-with-at-least-32-bytes PATH_FOR_DEPLOY="$PWD/services" uv run just docs-build  # Output in site/
 
-# Update OpenAPI schema
+# Update OpenAPI schema (needs .env and frontend/dist)
 just docs-openapi        # or: python commands.py docs --openapi
 ```
 

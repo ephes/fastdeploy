@@ -12,7 +12,7 @@ default:
 # Create virtual environment and install dependencies
 install:
     @echo "Creating virtual environment and installing dependencies..."
-    uv venv -p python3.12
+    [ -d .venv ] || uv venv -p python3.12
     uv sync
     @echo "✓ Dependencies installed"
     @echo "Activate with: source .venv/bin/activate"
@@ -248,13 +248,13 @@ status:
     @echo "npm version: $(npm --version)"
     @echo ""
     @echo "=== Service Ports ==="
-    @echo -n "PostgreSQL (5432): "
+    @printf "PostgreSQL (5432): "
     @lsof -i :5432 > /dev/null 2>&1 && echo "✓ Running" || echo "✗ Not running"
-    @echo -n "FastAPI (8000): "
+    @printf "FastAPI (8000): "
     @lsof -i :8000 > /dev/null 2>&1 && echo "✓ Running" || echo "✗ Not running"
-    @echo -n "Frontend (5173): "
+    @printf "Frontend (5173): "
     @lsof -i :5173 > /dev/null 2>&1 && echo "✓ Running" || echo "✗ Not running"
-    @echo -n "Docs (8001): "
+    @printf "Docs (8001): "
     @lsof -i :8001 > /dev/null 2>&1 && echo "✓ Running" || echo "✗ Not running"
 
 # === Help ===
@@ -264,10 +264,13 @@ help:
     @echo "=== fastDeploy Development Help ==="
     @echo ""
     @echo "Quick Start:"
+    @echo "  First setup, including the required .env: README.md, Quick Start"
     @echo "  just install        # Install dependencies"
     @echo "  just db-init        # Initialize database (first time only)"
     @echo "  just db-start       # Start PostgreSQL (in a separate terminal)"
     @echo "  just db-create      # Create databases"
+    @echo "  just createuser     # Create your user"
+    @echo "  just syncservices   # Load the services"
     @echo "  just dev            # Start all services"
     @echo ""
     @echo "Common Tasks:"

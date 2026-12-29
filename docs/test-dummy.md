@@ -81,11 +81,11 @@ except Exception as e:
 
 ### Manual Testing
 
-On a development instance where you have registered the example as `test_dummy`, run:
+With the example services of the [Quick Start](index.md#quick-start) loaded and `just dev` running, deploy
+`dummy` from the checkout with its virtual environment active:
 
 ```bash
-cd /path/to/fastdeploy
-./scripts/test_deployment.py --api-url http://localhost:8000 --username <user> --no-1password --service test_dummy
+./scripts/test_deployment.py --api-url http://localhost:8000 --username "$USER" --no-1password --service dummy
 ```
 
 Always pass `--api-url`: without it the script starts the deployment on its built-in default server.
@@ -95,14 +95,14 @@ existing user listed in the server's `SERVICE_TOKEN_ADMIN_USERS`; other users re
 
 This will:
 1. Authenticate with FastDeploy
-2. Get a service token for test_dummy
+2. Get a service token for the service
 3. Start a deployment
 4. Monitor progress in real-time
 5. Report final status
 
 ### Expected Output
 
-The test should show progress like this:
+The steps depend on the service. The retired `test_dummy` showed progress like this:
 
 ```
 🚀 Deployment Progress:

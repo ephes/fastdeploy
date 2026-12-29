@@ -14,13 +14,12 @@ just help
 
 ## Quick Start Commands
 
+For the first setup, including the required `.env`, follow the [Quick Start](index.md#quick-start). After that,
+`just dev` starts all services, PostgreSQL included if it is not running. It needs the active virtual environment:
+
 ```shell
-just install        # Install dependencies
-source .venv/bin/activate  # just dev needs it
-just db-init        # Initialize database (first time only)
-just db-start       # Start PostgreSQL (in a separate terminal)
-just db-create      # Create databases
-just dev            # Start all services
+source .venv/bin/activate
+just dev
 ```
 
 ## Development Commands

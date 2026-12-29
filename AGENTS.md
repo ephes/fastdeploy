@@ -23,7 +23,7 @@ service scripts (including Ansible or pyinfra jobs).
 - Python 3.11.5+ (fully compatible with Python 3.15; production runs 3.15.3), `uv` for packages
 - PostgreSQL with a separate test database (`deploy_test`)
 - Node.js with npm for the frontend
-- First time: `just install`, `just db-init`, then `just db-start` (separate terminal), then `just db-create`
+- First time: follow the README's Quick Start (it writes the `.env` every backend command needs)
 
 ## Commands
 

@@ -35,6 +35,17 @@ def run_recipe(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["just", *args], cwd=ROOT, capture_output=True, text=True, check=False)
 
 
+@pytest.mark.parametrize("existing", [False, True])
+def test_install_keeps_an_existing_virtual_environment(recipes: Path, stub: Stub, existing: bool) -> None:
+    stub(recipes, "uv", "exit 0")
+    if existing:
+        (recipes / ".venv").mkdir()
+    result = run_recipe("--justfile", str(ROOT / "justfile"), "--working-directory", str(recipes), "install")
+    assert result.returncode == 0, result.stderr
+    commands = (recipes / "commands").read_text().splitlines()
+    assert commands == ([] if existing else ["uv venv -p python3.12"]) + ["uv sync"]
+
+
 @pytest.mark.parametrize("dump_fails", [False, True])
 def test_db_create_passes_only_a_complete_schema_dump_to_an_atomic_restore(
     recipes: Path, stub: Stub, dump_fails: bool

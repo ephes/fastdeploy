@@ -12,12 +12,12 @@ Since TypeScript cannot handle type information for `.vue` imports, they are shi
 
 ## Endpoint configuration
 
-Production builds, including builds with a custom Vite mode such as staging,
-must supply both `VITE_API_BASE_PROD` and `VITE_WEBSOCKET_URL_PROD` at build time.
-Set them for the target environment using Vite's environment files or build
-variables. The checked-in `.env.production` supplies the staging pair for the
-default production mode. If either value is missing or blank, startup stops
-before creating the app and names the missing variables in the error. The API
+A production build talks to the server it was loaded from, which fits the interface
+FastDeploy serves itself. For another server, or a FastDeploy behind a path prefix,
+set both `VITE_API_BASE_PROD` and `VITE_WEBSOCKET_URL_PROD` at build time, using
+Vite's environment files or build variables; this also applies to builds with a custom
+Vite mode such as staging. If only one of them is set, startup stops before creating
+the app and names the missing variable in the error. The API
 base requires an absolute HTTP or HTTPS URL, and the WebSocket destination requires
 an absolute WS or WSS URL. Both support base paths and exclude embedded credentials,
 query strings and fragments. Startup names invalid settings in the error.

@@ -26,39 +26,76 @@ fastDeploy provides controlled, auditable execution of privileged operations inc
 
 - Python 3.11.5+ (fully compatible with Python 3.15; production runs 3.15.3)
 - PostgreSQL
-- Node.js and npm (for frontend development)
+- Node.js and npm (for the web interface)
 - uv (for Python package management)
+- just (task runner)
+
+The PostgreSQL programs `initdb`, `postgres`, `psql` and `pg_dump` must be on `PATH`. Homebrew's versioned
+packages and Debian keep them elsewhere; with Homebrew, for example, run
+`export PATH="$(brew --prefix postgresql@17)/bin:$PATH"` in every terminal you use.
 
 ### Installation
 
-For local development, run the following in the FastDeploy checkout.
+fastDeploy is not published on PyPI. The package called `fastdeploy` there is a different project, so
+work with a checkout of this repository.
+
+The commands are for bash and zsh; fish users can start `bash` first. In zsh, the macOS default, run
+`setopt interactivecomments` in every new terminal: without it, pasted `# comments` become arguments and
+commands fail.
 
 ```shell
-# Install dependencies
+git clone https://github.com/ephes/fastdeploy.git
+cd fastdeploy
 just install
-source .venv/bin/activate  # `just dev` needs it; fish: .venv/bin/activate.fish
-
-# Build the web interface once; the backend serves frontend/dist
+source .venv/bin/activate
 (cd frontend && npm ci && npm run build)
+```
 
-# Required settings
+Write the settings for local development with the example services and create the database directory:
+
+```shell
 cat >> .env <<EOF
 SECRET_KEY=$(openssl rand -hex 32)
-PATH_FOR_DEPLOY=$PATH
+PATH_FOR_DEPLOY="$PATH"
+ORIGINS='["http://localhost:5173"]'
+SERVICES_ROOT=services_development
+SERVICE_TOKEN_ADMIN_USERS='["$USER"]'
+SUDO_USER=$USER
 EOF
-
-# Setup database
 just db-init
-just db-start    # keeps running: use a separate terminal
+```
+
+Start PostgreSQL in a second terminal and leave it running:
+
+```shell
+cd fastdeploy
+just db-start
+```
+
+Back in the first terminal, create the databases and your user. Accept the suggested user
+name: `.env` makes it an administrator, and only administrators can start deployments in the
+web interface.
+
+```shell
 just db-create
 just createuser
+```
 
-# Allow the Vite development server (http://localhost:5173) to call the API
-echo "ORIGINS='[\"http://localhost:5173\"]'" >> .env
+Then load the example services, generate the API description for the documentation and start everything:
 
-# Start development server
+```shell
+just syncservices
+just docs-openapi
 just dev
 ```
+
+Open <http://localhost:5173>, log in, choose **Services** and deploy `dummy`: its steps appear
+one after the other. <http://localhost:8000> shows the interface built above, as an installed
+fastDeploy does, and <http://localhost:8001> the documentation.
+
+`SUDO_USER=$USER` runs the deploy scripts as yourself; your account must be allowed to use `sudo`,
+which then asks for no password. If a deployment fails with `deploy script exited with code 1`,
+see [Troubleshooting](deployment.md#troubleshooting).
 
 FastDeploy grants no cross-origin (CORS) access by default; the web interface it
 serves under `/static/` uses its own origin. The development server runs on a

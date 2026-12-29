@@ -91,6 +91,10 @@ Upgrading an installation from `0378583` (installed before every change below ex
   says so instead of "not found".
 
 ### Changed
+- A production build of the web interface without `VITE_API_BASE_PROD` and `VITE_WEBSOCKET_URL_PROD` talks
+  to the server it was loaded from. The checked-in `frontend/.env.production` with the project's own staging
+  server is removed: a build made by following the README sent login data there. Installations through
+  ops-control set both variables and are unaffected; other checkouts have to build the interface again.
 - Update dependencies.
 - Python 3.15 readiness (production moves to CPython 3.15.3): the lock takes releases with
   CPython 3.15 wheels of asyncpg (0.32.0), greenlet (3.5.6), httptools (0.9.0), MarkupSafe (3.0.4),
@@ -143,6 +147,12 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- The Quick Start works when it is copied literally: it writes the complete `.env`, needs no shell comments,
+  creates the user and ends with a first deployment of an example service.
+- The example services in `services_development/` run with `/bin/sh`. They needed fish in `/usr/local/bin` and
+  failed everywhere else.
+- `just install` can be run again: an existing `.venv` is kept. `just status` no longer prints `-n` on macOS.
+- `just pre-commit` passes on a clean checkout: its ruff hooks check the same directories as `just lint`.
 - Web interface: the Services page shows running and last deployments right after login. It only knew what live
   events or a visit to the Deployments page had delivered, so a service in the middle of a deployment looked idle.
   Progress counts against the whole step list; until that is loaded the row shows no number instead of a wrong one.

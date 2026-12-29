@@ -16,7 +16,7 @@ export const ENV_DEFAULT: Environment = {
 
 /**
  * Config store holding values defined by environment variables
- * or .env.development.ts/.env.production.ts files.
+ * or Vite's .env files.
  */
 export const useSettings = defineStore("settings", {
   state: () => {

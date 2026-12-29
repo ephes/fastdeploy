@@ -21,4 +21,3 @@ export const routes = [
   // Bookmarks of the former entry document /static/index.html lead to the start page.
   { path: "/index.html", redirect: "/" },
 ];
-

@@ -532,6 +532,12 @@ not rename paths concurrently between the final identity check and unlink.
    - Extract service name from `deploy_script` field, not `service_name`
    - Use: `service_name = config.get('deploy_script', '').split('/')[0]` (empty if `deploy_script` is an absolute path)
 
+5. **"deploy script exited with code 1" and no reported step**
+   - FastDeploy shows only the JSON lines of a script, not errors of `sudo` or the shell
+   - Run the command by hand in the project root to see them (this performs the deployment; scripts that
+     read their configuration also need `--config <file>`):
+     `sudo -n -u <SUDO_USER> <services root>/<service>/<deploy_script>`
+
 ### Debugging Steps
 
 1. Check FastDeploy logs: `journalctl -u fastdeploy -f`

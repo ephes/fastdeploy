@@ -1,2 +1,2 @@
-#!/usr/local/bin/fish
-/usr/bin/env python3 services_development/big_output/big_output.py
+#!/bin/sh
+exec /usr/bin/env python3 services_development/big_output/big_output.py

@@ -23,6 +23,13 @@ const env: Environment = {
   VITE_API_BASE_DEV: import.meta.env.VITE_API_BASE_DEV || API_BASE_DEFAULT,
   VITE_WEBSOCKET_URL_DEV: import.meta.env.VITE_WEBSOCKET_URL_DEV || WEBSOCKET_URL_DEFAULT,
 };
+// A build without endpoints uses the server it was loaded from: FastDeploy serves the
+// interface and the API from one origin.
+if (env.PROD && !env.VITE_API_BASE_PROD && !env.VITE_WEBSOCKET_URL_PROD) {
+  env.VITE_API_BASE_PROD = window.location.origin;
+  env.VITE_WEBSOCKET_URL_PROD = `${window.location.origin.replace(/^http/, "ws")}/deployments/ws`;
+}
+
 function isEndpoint(value: string, protocols: readonly string[]): boolean {
   // Both clients append a path to the configured base URL.
   if (!/^[a-z]+:\/\/[^/\\]/i.test(value) || /[?#]/.test(value)) return false;
