@@ -254,7 +254,7 @@ async def test_deployment_lock_flushes_pending_service_edits_first(database, pub
 
 @patch("deploy.tasks.subprocess.Popen")
 async def test_delete_racing_with_deployment_start_keeps_the_deployment(
-    popen, database, publisher, services_filesystem, monkeypatch
+    popen, database, publisher, services_filesystem, monkeypatch, waits_for_lock
 ):
     """
     The start holds the service lock and has not committed its deployment yet
@@ -270,6 +270,7 @@ async def test_delete_racing_with_deployment_start_keeps_the_deployment(
     assert service_id is not None
 
     start_holds_lock = asyncio.Event()
+    delete_arrived = asyncio.Event()
     original = repository.SqlAlchemyDeploymentRepository.get_unfinished_activity_page
 
     async def slow_get_unfinished_activity_page(self, service_id, **page):
@@ -277,7 +278,7 @@ async def test_delete_racing_with_deployment_start_keeps_the_deployment(
         if not start_holds_lock.is_set():
             # first caller is the start: it holds the service lock here
             start_holds_lock.set()
-            await asyncio.sleep(0.5)
+            await delete_arrived.wait()
         return result
 
     monkeypatch.setattr(
@@ -286,13 +287,20 @@ async def test_delete_racing_with_deployment_start_keeps_the_deployment(
 
     start_bus = await make_bus(publisher, services_filesystem)
     delete_bus = await make_bus(publisher, services_filesystem)
+    running = []
     try:
         start = asyncio.create_task(
             start_bus.handle(commands.StartDeployment(service_id=service_id, origin="test", user="test", context={}))
         )
+        running.append(start)
         await asyncio.wait_for(start_holds_lock.wait(), timeout=10)
+        delete = asyncio.create_task(delete_bus.handle(commands.DeleteService(service_id=service_id)))
+        running.append(delete)
+        delete_waited = await waits_for_lock(delete)
+        delete_arrived.set()
+        assert delete_waited
         with pytest.raises(model.ServiceHasActiveDeployment) as exc_info:
-            await asyncio.wait_for(delete_bus.handle(commands.DeleteService(service_id=service_id)), timeout=30)
+            await asyncio.wait_for(delete, timeout=30)
         await asyncio.wait_for(start, timeout=30)
 
         async with setup_bus.uow as uow:
@@ -302,5 +310,7 @@ async def test_delete_racing_with_deployment_start_keeps_the_deployment(
         assert exc_info.value.deployment_id == deployment.id
         assert popen.call_count == 1
     finally:
+        delete_arrived.set()
+        await asyncio.gather(*running, return_exceptions=True)
         for bus in (start_bus, delete_bus, setup_bus):
             await bus.uow.close()

@@ -68,7 +68,10 @@ audits. It never deploys.
 
 - `asyncio_mode = "strict"`: mark async tests with `@pytest.mark.asyncio`; use pytest-asyncio
   fixtures with explicit `loop_scope`
-- Database tests use rollback fixtures for isolation; pytest-env sets a default
+- Do not wait with fixed sleeps or short real timeouts; use the fixtures described in
+  `docs/cli.md` ("Running Tests")
+- Database tests use rollback fixtures for isolation, on tables created once per run and emptied
+  for each test (`changes_schema` marks tests that alter them); pytest-env sets a default
   `DATABASE_URL` (`postgresql+asyncpg:///deploy_test`)
 - Layout: `tests/unit/`, `tests/integration/`, `tests/e2e/` (API), `frontend/tests/` (Vitest),
   `frontend/browser-tests/` (Playwright)

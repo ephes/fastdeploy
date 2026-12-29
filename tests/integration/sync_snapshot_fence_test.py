@@ -9,7 +9,7 @@ from deploy.domain import commands, model
 
 
 @pytest.mark.asyncio
-async def test_waiting_sync_reads_source_only_after_previous_commit(independent_bus, monkeypatch):
+async def test_waiting_sync_reads_source_only_after_previous_commit(independent_bus, monkeypatch, waits_for_lock):
     first, second, reader = [await independent_bus() for _ in range(3)]
     captured = asyncio.Event()
     release = asyncio.Event()
@@ -34,8 +34,8 @@ async def test_waiting_sync_reads_source_only_after_previous_commit(independent_
     newer = asyncio.create_task(second.handle(commands.SyncServices(force=True)))
     try:
         # A blocked lock must not permit even the second source read.
-        with pytest.raises(TimeoutError):
-            await asyncio.wait_for(second_read.wait(), 0.2)
+        assert await waits_for_lock(newer)
+        assert not second_read.is_set()
         source[:] = [model.Service(name="keep", data={"generation": "new"})]
     finally:
         release.set()

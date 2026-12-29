@@ -1,5 +1,5 @@
 import asyncio
-import time
+import threading
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from uuid import uuid4
@@ -204,13 +204,23 @@ def test_websocket_client_id_is_reusable_after_disconnect(ws_client, cm):
 
 
 @pytest.fixture
-def short_auth_deadline(monkeypatch):
-    monkeypatch.setattr("deploy.entrypoints.fastapi_app.settings.websocket_auth_timeout_seconds", 0.2)
+def pass_auth_deadline(ws_client):
+    """Move the clock of the application's event loop beyond the authentication deadline."""
+
+    async def jump():
+        for _ in range(10):  # let the endpoint handle what the client has sent and arm its deadline
+            await asyncio.sleep(0)
+        loop = asyncio.get_running_loop()
+        now = loop.time
+        loop.time = lambda: now() + settings.websocket_auth_timeout_seconds + 1
+
+    return lambda: ws_client.portal.call(jump)
 
 
-def test_websocket_without_token_is_closed_after_the_authentication_deadline(ws_client, cm, short_auth_deadline):
+def test_websocket_without_token_is_closed_after_the_authentication_deadline(ws_client, cm, pass_auth_deadline):
     with ws_client.websocket_connect(ws_path(uuid4())) as ws:
         ws.send_json({"ping": True})  # traffic without a token does not keep it open
+        pass_auth_deadline()
         with pytest.raises(WebSocketDisconnect) as excinfo:
             ws.receive_json()
     assert excinfo.value.code == 1008
@@ -218,23 +228,27 @@ def test_websocket_without_token_is_closed_after_the_authentication_deadline(ws_
     assert cm.all_connections == {}
 
 
-def test_websocket_with_token_stays_open_after_the_authentication_deadline(ws_client, cm, short_auth_deadline):
+def test_websocket_with_token_stays_open_after_the_authentication_deadline(ws_client, cm, pass_auth_deadline):
     client_id = uuid4()
     with ws_client.websocket_connect(ws_path(client_id)) as ws:
         ws.send_json({"access_token": user_token()})
         assert ws.receive_json()["status"] == "success"
-        time.sleep(0.6)
+        ws.send_json({"ping": True})
+        assert ws.receive_json()["message"] == "message from backend!"
+        pass_auth_deadline()
         assert cm.is_authenticated(client_id)
         ws.send_json({"access_token": user_token()})  # still served
         assert ws.receive_json()["status"] == "success"
 
 
-def test_websocket_authentication_deadline_covers_verifying_the_token(ws_client, cm, short_auth_deadline, monkeypatch):
+def test_websocket_authentication_deadline_covers_verifying_the_token(ws_client, cm, pass_auth_deadline, monkeypatch):
     """A token sent in time does not help if looking up its user outlasts the deadline."""
+    lookup_started = threading.Event()
     lookup_cancelled = False
 
     async def slow_user_from_token_with_expiry(token, uow):
         nonlocal lookup_cancelled
+        lookup_started.set()
         try:
             await asyncio.sleep(3600)
         except asyncio.CancelledError:
@@ -245,6 +259,8 @@ def test_websocket_authentication_deadline_covers_verifying_the_token(ws_client,
     client_id = uuid4()
     with ws_client.websocket_connect(ws_path(client_id)) as ws:
         ws.send_json({"access_token": user_token()})
+        assert lookup_started.wait(10)
+        pass_auth_deadline()
         with pytest.raises(WebSocketDisconnect) as excinfo:
             ws.receive_json()
     assert excinfo.value.code == 1008
@@ -254,7 +270,9 @@ def test_websocket_authentication_deadline_covers_verifying_the_token(ws_client,
     assert cm.expiry_tasks == {}
 
 
-def test_websocket_endpoint_lets_a_close_within_the_budget_finish(cm, monkeypatch):
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("virtual_time")
+async def test_websocket_endpoint_lets_a_close_within_the_budget_finish(cm, monkeypatch):
     """
     A close which finishes within the cleanup budget keeps its code and reason.
     """
@@ -285,13 +303,14 @@ def test_websocket_endpoint_lets_a_close_within_the_budget_finish(cm, monkeypatc
     bus.cm = cm
     websocket = SilentWebsocket()
 
-    asyncio.run(asyncio.wait_for(app_module.websocket_endpoint(websocket, uuid4(), bus), timeout=5))
+    await asyncio.wait_for(app_module.websocket_endpoint(websocket, uuid4(), bus), timeout=5)
 
     assert websocket.closed_with == (1008, "authentication timeout")
     assert cm.all_connections == {}
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("virtual_time")
 async def test_endpoint_cleanup_cannot_wait_forever_for_close(cm, monkeypatch):
     from deploy.adapters import websocket as websocket_module
     from deploy.entrypoints import fastapi_app as app_module

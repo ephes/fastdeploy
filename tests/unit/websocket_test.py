@@ -425,6 +425,7 @@ async def test_websocket_reauthenticate_replaces_expiry_timer(uow, valid_access_
     assert_forgotten(cm, client_id)
 
 
+@pytest.mark.usefixtures("virtual_time")
 @pytest.mark.parametrize("renewed", [True, False])
 async def test_websocket_renewal_inside_the_expiry_grace_keeps_the_connection(in_memory_uow, monkeypatch, renewed):
     """
@@ -432,8 +433,8 @@ async def test_websocket_renewal_inside_the_expiry_grace_keeps_the_connection(in
     connection. One that arrives after the old token's exp, but before the
     server closes at exp + grace, must still keep the connection.
     """
-    monkeypatch.setattr(websocket_module, "EXPIRY_GRACE_SECONDS", 0.2)
-    lifetimes = {"old": 0.05, "new": 60.0}
+    grace = websocket_module.EXPIRY_GRACE_SECONDS
+    lifetimes = {"old": 60.0, "new": 600.0}
 
     async def verify(token, uow):
         return model.User(name="user"), datetime.now(timezone.utc).timestamp() + lifetimes[token]
@@ -445,12 +446,12 @@ async def test_websocket_renewal_inside_the_expiry_grace_keeps_the_connection(in
     await cm.connect(client_id, websocket)
     try:
         assert await cm.authenticate(client_id, "old", in_memory_uow, websocket=websocket)
-        await asyncio.sleep(0.1)  # the old token has expired, the grace has not
+        await asyncio.sleep(lifetimes["old"] + grace / 5)  # the old token has expired, the grace has not
         assert not websocket.closed
         if renewed:
             assert await cm.authenticate(client_id, "new", in_memory_uow, websocket=websocket)
 
-        await asyncio.sleep(0.3)  # beyond the old token's exp + grace
+        await asyncio.sleep(grace)  # beyond the old token's exp + grace
 
         if renewed:
             assert not websocket.closed
@@ -592,7 +593,7 @@ class StuckWebsocket(RecordingWebsocket):
 
 
 @pytest.fixture
-def short_broadcast_budget(monkeypatch):
+def short_broadcast_budget(monkeypatch, virtual_time):
     monkeypatch.setattr(websocket_module, "BROADCAST_SEND_TIMEOUT_SECONDS", 0.2)
     monkeypatch.setattr(websocket_module, "SLOW_CLIENT_CLOSE_TIMEOUT_SECONDS", 0.2)
 
@@ -714,6 +715,7 @@ class StuckControlWebsocket(RecordingWebsocket):
         await super().close(code, reason)
 
 
+@pytest.mark.usefixtures("virtual_time")
 @pytest.mark.parametrize("operation", ["expiry", "reject", "duplicate"])
 @pytest.mark.parametrize("stuck_send,stuck_close", [(True, False), (False, True), (True, True)])
 async def test_control_cleanup_has_send_and_close_deadlines(monkeypatch, operation, stuck_send, stuck_close):
@@ -753,6 +755,7 @@ async def test_control_cleanup_has_send_and_close_deadlines(monkeypatch, operati
     await asyncio.sleep(0)
 
 
+@pytest.mark.usefixtures("virtual_time")
 async def test_control_timeout_preserves_replacement(monkeypatch):
     monkeypatch.setattr(websocket_module, "BROADCAST_SEND_TIMEOUT_SECONDS", 0.01)
     cm = ConnectionManager()
@@ -769,6 +772,7 @@ async def test_control_timeout_preserves_replacement(monkeypatch):
 
 
 @pytest.mark.db("in_memory")
+@pytest.mark.usefixtures("virtual_time")
 async def test_reauthentication_success_send_is_bounded(uow, valid_access_token_in_db, monkeypatch):
     monkeypatch.setattr(websocket_module, "BROADCAST_SEND_TIMEOUT_SECONDS", 0.01)
     monkeypatch.setattr(websocket_module, "SLOW_CLIENT_CLOSE_TIMEOUT_SECONDS", 0.01)

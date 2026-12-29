@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from deploy import tasks
 from deploy.tasks import DeploymentContext, DeployTask
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("virtual_time")]
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ async def test_runtime_expiry_cleans_group_and_config_before_failure_report(task
                 await asyncio.Event().wait()
             if mode == "wait":
                 raise asyncio.IncompleteReadError(b"", None)
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.001)
             return b"not JSON\n"
 
         async def wait(self):

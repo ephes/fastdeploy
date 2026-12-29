@@ -1,4 +1,6 @@
 # ruff: noqa: E402  (frontend/dist must exist before the app is imported)
+import asyncio
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -10,6 +12,7 @@ Path("frontend/dist").mkdir(parents=True, exist_ok=True)
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -29,16 +32,115 @@ def anyio_backend():
 
 
 @pytest_asyncio.fixture(loop_scope="function")
-async def database():
-    meta = orm.metadata_obj
-    engine = create_async_engine(settings.database_url, echo=False)
+async def virtual_time(monkeypatch):
+    """
+    Timers of the running event loop expire in order, but without waiting:
+    whenever the loop would sleep until its next timer, its clock jumps there.
+
+    Budgets and deadlines are then exact, however slow the machine is. Only for
+    tests that stay inside the event loop: the clock would also jump while a
+    database, a thread or a child process is still working. ``datetime.now``
+    keeps the real time.
+    """
+    loop = asyncio.get_running_loop()
+    selector = loop._selector
+    real_select = selector.select
+    now = loop.time()
+
+    def select(timeout=None):
+        nonlocal now
+        events = real_select(None if timeout is None else 0)
+        if timeout and not events:
+            now += timeout
+        return events
+
+    with monkeypatch.context() as patch:
+        patch.setattr(loop, "time", lambda: now)
+        patch.setattr(selector, "select", select)
+        yield
+
+
+@pytest.fixture(scope="session")
+def install_script(tmp_path_factory):
+    """
+    Create executable scripts that start fast.
+
+    macOS checks every new executable file when it is first started, which takes
+    more than 100 ms. The scripts are therefore links to one launcher per
+    interpreter, which runs the source stored beside the link.
+    """
+    launchers = tmp_path_factory.mktemp("launchers")
+    sources = {
+        "sh": '#!/bin/sh\n. "$0.source"\n',
+        "python": (
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            "with open(sys.argv[0] + '.source') as source:\n"
+            "    exec(compile(source.read(), source.name, 'exec'))\n"
+        ),
+    }
+    for name, source in sources.items():
+        (launchers / name).write_text(source)
+        (launchers / name).chmod(0o755)
+
+    def install(path: Path, source: str, interpreter: str) -> None:
+        Path(f"{path}.source").write_text(source)
+        path.symlink_to(launchers / interpreter)
+
+    return install
+
+
+async def recreate_schema(engine):
     async with engine.begin() as conn:
-        await conn.run_sync(meta.drop_all)
-        await conn.run_sync(meta.create_all)
+        await conn.run_sync(orm.metadata_obj.drop_all)
+        await conn.run_sync(orm.metadata_obj.create_all)
+
+
+async def empty_tables(engine):
+    """
+    Remove all rows and restart the ids. The table locks wait for transactions a
+    test left open, as dropping the tables would.
+    """
+    tables = [f'"{table.name}"' for table in reversed(orm.metadata_obj.sorted_tables)]
+    statements = [f"LOCK TABLE {', '.join(tables)} IN ACCESS EXCLUSIVE MODE"]
+    for table in tables:
+        statements.append(f"DELETE FROM {table}")
+        statements.append(f"PERFORM setval(pg_get_serial_sequence('{table}', 'id'), 1, false)")
+    async with engine.begin() as conn:
+        await conn.execute(text(f"DO $$ BEGIN {'; '.join(statements)}; END $$"))
+
+
+@pytest.fixture(scope="session")
+def database_schema():
+    """Whether the tables exist already; dropped once after the last test."""
+    state = {"created": False}
+    yield state
+
+    async def drop_schema():
+        engine = create_async_engine(settings.database_url)
+        async with engine.begin() as conn:
+            await conn.run_sync(orm.metadata_obj.drop_all)
+        await engine.dispose()
+
+    asyncio.run(drop_schema())
+
+
+@pytest_asyncio.fixture(loop_scope="function")
+async def database(request, database_schema):
+    """
+    An engine for the empty test database. The tables are created once per test
+    run and emptied for each test; tests marked ``changes_schema`` leave new
+    tables to the next one.
+    """
+    engine = create_async_engine(settings.database_url, echo=False)
+    created, database_schema["created"] = database_schema["created"], False
+    if created:
+        await empty_tables(engine)
+    else:
+        await recreate_schema(engine)
+    database_schema["created"] = request.node.get_closest_marker("changes_schema") is None
     orm.start_mappers()
     yield engine
-    async with engine.begin() as conn:
-        await conn.run_sync(meta.drop_all)
     await engine.dispose()
 
 

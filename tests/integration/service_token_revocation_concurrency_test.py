@@ -20,16 +20,18 @@ CONCURRENT_REVOCATIONS = 4
 
 
 @pytest.fixture
-def widen_read_write_window(monkeypatch):
+def widen_read_write_window(monkeypatch, meeting_point):
     """
-    Yield to the event loop between reading the token record and writing the
-    revocation, so that without a lock every revocation would read NULL.
+    Hold each revocation between reading the token record and writing until every
+    other one has read it too or waits for a lock. Without a lock, all of them
+    would read NULL.
     """
+    every_revocation = meeting_point(CONCURRENT_REVOCATIONS)
     original = repository.SqlAlchemyServiceTokenRepository.get_by_jti
 
     async def slow_get_by_jti(self, jti, for_update=False):
         result = await original(self, jti, for_update=for_update)
-        await asyncio.sleep(0.2)
+        await every_revocation()
         return result
 
     monkeypatch.setattr(repository.SqlAlchemyServiceTokenRepository, "get_by_jti", slow_get_by_jti)

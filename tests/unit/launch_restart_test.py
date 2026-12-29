@@ -96,18 +96,15 @@ def group_gone(pgid):
 
 
 @pytest.fixture
-def root(tmp_path):
+def root(tmp_path, install_script):
     (tmp_path / "bin").mkdir()
     (tmp_path / "configs").mkdir()
-    sudo = tmp_path / "bin" / "sudo"
-    sudo.write_text(f"#!{sys.executable}\nimport os, sys\nos.execv(sys.argv[3], sys.argv[3:])\n")
-    sudo.chmod(0o755)
-    script = tmp_path / "script"
+    install_script(tmp_path / "bin" / "sudo", "import os, sys\nos.execv(sys.argv[3], sys.argv[3:])\n", "python")
     # Reads its config only after the restart, like a script that reports late.
-    script.write_text(
+    install_script(
+        tmp_path / "script",
         textwrap.dedent(
             f"""\
-            #!{sys.executable}
             import json, pathlib, sys, time
             root = pathlib.Path({str(tmp_path)!r})
             (root / "script-started").touch()
@@ -117,9 +114,9 @@ def root(tmp_path):
             config = json.loads(pathlib.Path(sys.argv[2]).read_text())
             (root / "script-config").write_text(json.dumps(config))
             """
-        )
+        ),
+        "python",
     )
-    script.chmod(0o755)
     return tmp_path
 
 

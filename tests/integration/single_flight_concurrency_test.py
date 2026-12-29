@@ -35,17 +35,18 @@ async def make_bus(publisher, services_filesystem):
 
 
 @pytest.fixture
-def widen_check_insert_window(monkeypatch):
+def widen_check_insert_window(monkeypatch, meeting_point):
     """
-    Yield to the event loop between "look for unfinished deployments" and
-    "insert the new deployment" so that, without a lock, every concurrent
-    start would pass the check before any of them inserts.
+    Hold each start between "look for unfinished deployments" and "insert the
+    new deployment" until every other one has made its check too or waits for a
+    lock. Without a lock, all of them would pass the check before any inserts.
     """
+    every_start = meeting_point(CONCURRENT_STARTS)
     original = repository.SqlAlchemyDeploymentRepository.get_unfinished_activity_page
 
     async def slow_get_unfinished_activity_page(self, service_id, **page):
         result = await original(self, service_id, **page)
-        await asyncio.sleep(0.2)
+        await every_start()
         return result
 
     monkeypatch.setattr(

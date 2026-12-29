@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -18,10 +19,16 @@ def recipes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def stub(directory: Path, name: str, script: str) -> None:
-    path = directory / name
-    path.write_text(f'#!/bin/sh\nset -eu\nprintf "%s\\n" "{name} $*" >> "$COMMAND_LOG"\n{script}')
-    path.chmod(0o755)
+Stub = Callable[[Path, str, str], None]
+
+
+@pytest.fixture
+def stub(install_script: Callable[[Path, str, str], None]) -> Stub:
+    def create(directory: Path, name: str, script: str) -> None:
+        source = f'set -eu\nprintf "%s\\n" "{name} $*" >> "$COMMAND_LOG"\n{script}'
+        install_script(directory / name, source, "sh")
+
+    return create
 
 
 def run_recipe(*args: str) -> subprocess.CompletedProcess[str]:
@@ -29,7 +36,9 @@ def run_recipe(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.parametrize("dump_fails", [False, True])
-def test_db_create_passes_only_a_complete_schema_dump_to_an_atomic_restore(recipes: Path, dump_fails: bool) -> None:
+def test_db_create_passes_only_a_complete_schema_dump_to_an_atomic_restore(
+    recipes: Path, stub: Stub, dump_fails: bool
+) -> None:
     stub(recipes, "createdb", "exit 0")
     stub(recipes, "createuser", "exit 0")
     stub(
@@ -61,7 +70,9 @@ def test_db_create_passes_only_a_complete_schema_dump_to_an_atomic_restore(recip
 
 
 @pytest.mark.parametrize("failure", ["none", "catalog", "create_role"])
-def test_db_create_skips_existing_objects_and_stops_on_unexpected_errors(recipes: Path, failure: str) -> None:
+def test_db_create_skips_existing_objects_and_stops_on_unexpected_errors(
+    recipes: Path, stub: Stub, failure: str
+) -> None:
     stub(recipes, "createdb", "exit 12")
     stub(recipes, "createuser", f"exit {7 if failure == 'create_role' else 0}")
     stub(recipes, "pg_dump", "exit 0")
@@ -79,7 +90,9 @@ def test_db_create_skips_existing_objects_and_stops_on_unexpected_errors(recipes
 
 
 @pytest.mark.parametrize("listener", [False, True])
-def test_check_ports_disregards_client_connections_and_reports_listener_pid(recipes: Path, listener: bool) -> None:
+def test_check_ports_disregards_client_connections_and_reports_listener_pid(
+    recipes: Path, stub: Stub, listener: bool
+) -> None:
     stub(
         recipes,
         "lsof",
@@ -98,7 +111,7 @@ def test_check_ports_disregards_client_connections_and_reports_listener_pid(reci
 @pytest.mark.parametrize("recipe,frontend", [("dev", " mkdocs vue"), ("dev-backend", "")])
 @pytest.mark.parametrize("running", [False, True])
 def test_dev_launch_owns_postgres_only_when_the_configured_port_is_free(
-    recipes: Path, monkeypatch: pytest.MonkeyPatch, recipe: str, frontend: str, running: bool
+    recipes: Path, stub: Stub, monkeypatch: pytest.MonkeyPatch, recipe: str, frontend: str, running: bool
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost:55438/deploy")
     stub(
@@ -117,7 +130,7 @@ def test_dev_launch_owns_postgres_only_when_the_configured_port_is_free(
     assert f"postgres port={'' if running else '55438'}" in commands
 
 
-def test_dev_postgres_treats_missing_lsof_as_a_free_port(tmp_path: Path) -> None:
+def test_dev_postgres_treats_missing_lsof_as_a_free_port(tmp_path: Path, stub: Stub) -> None:
     stub(tmp_path, "pg_isready", "exit 2")
     env = {
         "PATH": str(tmp_path),
@@ -152,7 +165,7 @@ def test_dev_postgres_treats_missing_lsof_as_a_free_port(tmp_path: Path) -> None
     ],
 )
 def test_dev_backend_stops_before_supervision_on_probe_failure(
-    recipes: Path, monkeypatch: pytest.MonkeyPatch, tool: str, script: str | None
+    recipes: Path, stub: Stub, monkeypatch: pytest.MonkeyPatch, tool: str, script: str | None
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost:55438/deploy")
     probe_bin = recipes / "probe-bin"

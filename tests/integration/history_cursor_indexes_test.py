@@ -69,6 +69,7 @@ def test_cursor_index_sqlite(tmp_path, table, owner, index_name):
 
 
 @pytest.mark.asyncio
+@pytest.mark.changes_schema
 @pytest.mark.parametrize("table,owner,index_name", CURSOR_INDEXES)
 async def test_cursor_index_postgresql(database, table, owner, index_name):
     async with database.begin() as conn:

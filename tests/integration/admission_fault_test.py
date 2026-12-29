@@ -9,7 +9,7 @@ from sqlalchemy.exc import DBAPIError
 
 from deploy.domain import commands, events, model
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.changes_schema]
 
 
 class AdmissionFailure(RuntimeError):

@@ -254,6 +254,20 @@ just test-js
 just coverage
 ```
 
+Tests must not depend on how busy the machine is. Instead of fixed sleeps and short real
+timeouts, use these fixtures:
+
+- `virtual_time`: timers of the event loop expire at once and in order. Only for tests without a
+  database, threads or child processes.
+- `waits_for_lock` and `meeting_point` (`tests/integration`): ask PostgreSQL whether a concurrent
+  command is held up by a lock.
+- `install_script`: creates executable test scripts. macOS checks every new executable file on its
+  first start, which takes more than 100 ms; these scripts share one launcher.
+- `database`: the tables are created once per test run and emptied for each test. Mark a test that
+  alters tables, indexes or triggers with `changes_schema`, so the next one gets new tables.
+
+A child process reports that it is ready by creating a file the test waits for.
+
 The account/token CLI contract tests run without PostgreSQL:
 
 ```shell

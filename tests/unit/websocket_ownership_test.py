@@ -14,7 +14,7 @@ from deploy.adapters import websocket as module
 from deploy.adapters.websocket import ConnectionManager
 from deploy.entrypoints import fastapi_app
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("virtual_time")]
 
 
 class Frame(BaseModel):
@@ -262,9 +262,9 @@ async def test_shutdown_tracks_expiry_already_inside_close(monkeypatch):
     socket = StuckClose()
     client_id = uuid4()
     await cm.connect(client_id, socket)
-    await cm.close_on_expire(client_id, datetime.now(timezone.utc) + timedelta(milliseconds=1))
+    await cm.close_on_expire(client_id, datetime.now(timezone.utc) + timedelta(minutes=1))
     timer = cm.expiry_tasks[client_id]
-    await asyncio.wait_for(socket.entered.wait(), 1)
+    await asyncio.wait_for(socket.entered.wait(), 61)
     assert client_id not in cm.expiry_tasks
     await asyncio.wait_for(cm.shutdown(), 0.5)
     assert timer.done()

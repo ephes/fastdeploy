@@ -44,6 +44,7 @@ asyncio_mode = "strict"
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "db",
+    "changes_schema: changes tables, indexes or triggers; the next database test recreates the schema",
 ]
 
 [tool.isort]

@@ -12,7 +12,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_cancelled_worker_retires_before_next_sync_can_read(
-    independent_bus, services_filesystem, monkeypatch, publisher
+    independent_bus, services_filesystem, monkeypatch, publisher, waits_for_lock
 ):
     first, second, reader = [await independent_bus() for _ in range(3)]
     entered, second_read = asyncio.Event(), asyncio.Event()
@@ -40,8 +40,8 @@ async def test_cancelled_worker_retires_before_next_sync_can_read(
         await asyncio.sleep(0)
         cancelled.cancel()
         waiting = asyncio.create_task(second.handle(commands.SyncServices(force=True)))
-        with pytest.raises(TimeoutError):
-            await asyncio.wait_for(second_read.wait(), 0.1)
+        assert await waits_for_lock(waiting)
+        assert not second_read.is_set()
         assert not cancelled.done()
         assert publisher.events == []
         release.set()

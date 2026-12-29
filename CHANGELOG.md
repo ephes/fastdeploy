@@ -563,6 +563,11 @@ Upgrading an installation from `0378583` (installed before every change below ex
   longer asks for the two settings that stop every deployment.
 
 ### Tests
+- The Python tests take about a third of the time and no longer depend on how busy the machine is:
+  the test tables are created once per run and emptied for each test, timeouts inside the event loop
+  expire on a virtual clock, lock tests ask PostgreSQL whether a command is waiting instead of
+  sleeping, and test scripts are links to one launcher, because macOS checks every new executable.
+  See [Running Tests](docs/cli.md#running-tests).
 - Inject mid-sync save/delete faults in real transactions to protect atomic service
   additions, edits, history cascades and post-commit service events.
 - Cover both database lock orders for finishing versus the final step report,

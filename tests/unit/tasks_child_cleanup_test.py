@@ -91,15 +91,43 @@ def run_child(tmp_path, monkeypatch):
     return install
 
 
-# Child: starts a descendant, records both pids, prints a marker line and waits.
+@pytest.fixture
+def short_term_grace(monkeypatch):
+    """
+    SIGKILL follows 0.1 seconds after an ignored SIGTERM. What comes after it
+    keeps the normal time: a busy machine needs it to end and reap processes.
+    """
+    group_gone = DeployTask.process_group_gone
+    after_term = True
+
+    async def process_group_gone(pgid, timeout):
+        nonlocal after_term
+        if timeout and after_term:
+            assert timeout == tasks.DEPLOY_STOP_TIMEOUT
+            after_term = False
+            timeout = 0.1
+        return await group_gone(pgid, timeout)
+
+    monkeypatch.setattr(DeployTask, "process_group_gone", staticmethod(process_group_gone))
+
+
+# A descendant that ignores SIGTERM and creates the file named by its argument once it does.
+STUBBORN_DESCENDANT = """
+import pathlib, signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+pathlib.Path(sys.argv[1]).touch()
+time.sleep(300)
+"""
+
+# Child: starts a descendant, gets ready, records both pids, and waits.
 WAITING_CHILD = """
     import os, subprocess, sys, time
     out = sys.argv[1]
     grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+    %s
     with open(os.path.join(out, "pids.tmp"), "w") as f:
         f.write(f"{os.getpid()} {grandchild.pid}")
     os.rename(os.path.join(out, "pids.tmp"), os.path.join(out, "pids"))
-    %s
     time.sleep(300)
 """
 
@@ -189,19 +217,24 @@ async def test_over_limit_line_is_skipped_and_the_script_is_reaped(task, run_chi
     assert len(seen["cleanups"]) == 1
 
 
-async def test_the_end_of_an_over_limit_line_is_not_taken_for_a_step(task, run_child, monkeypatch):
+async def test_the_end_of_an_over_limit_line_is_not_taken_for_a_step(task, run_child, tmp_path, monkeypatch):
     """
     The line arrives in pieces: an over-limit prefix first, and later a suffix
     that on its own would be a valid step result. All of it is one line.
     """
     monkeypatch.setattr(tasks, "MAX_ASYNCIO_STDOUT_SIZE", 1024)
+    limit_hit = tmp_path / "limit-hit"
     run_child(
         """
-        import json, sys, time
+        import json, os, sys, time
         out = sys.stdout
         out.write("x" * 5000)
         out.flush()
-        time.sleep(0.5)  # the reader hits the limit before the newline exists
+        # the reader hits the limit before the newline exists
+        deadline = time.monotonic() + 30
+        while not os.path.exists(os.path.join(sys.argv[1], "limit-hit")):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
         out.write("\\r" + json.dumps({"name": "smuggled", "state": "success"}) + "\\n")
         out.flush()
         # an over-limit line which reaches the reader together with its newline
@@ -212,8 +245,27 @@ async def test_the_end_of_an_over_limit_line_is_not_taken_for_a_step(task, run_c
         """
     )
 
+    create = tasks.asyncio.create_subprocess_exec
+
+    async def create_with_observed_reader(*command, **kwargs):
+        proc = await create(*command, **kwargs)
+        original_readuntil = proc.stdout.readuntil
+
+        async def readuntil(separator=b"\n"):
+            try:
+                return await original_readuntil(separator)
+            except asyncio.LimitOverrunError:
+                limit_hit.touch()
+                raise
+
+        proc.stdout.readuntil = readuntil
+        return proc
+
+    monkeypatch.setattr(tasks.asyncio, "create_subprocess_exec", create_with_observed_reader)
+
     await task.deploy_steps()
 
+    assert limit_hit.exists()
     assert [step["name"] for step in task.client.posted] == ["after", "last without newline"]
 
 
@@ -271,15 +323,13 @@ async def test_read_error_stops_child_and_descendants(task, run_child, tmp_path)
     assert len(seen["cleanups"]) == 1
 
 
-async def test_child_ignoring_sigterm_is_killed(task, run_child, tmp_path, monkeypatch):
-    monkeypatch.setattr(tasks, "DEPLOY_STOP_TIMEOUT", 0.3)
+async def test_child_ignoring_sigterm_is_killed(task, run_child, tmp_path, short_term_grace):
     run_child(
         WAITING_CHILD % 'import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); print("started", flush=True)'
     )
 
     running = asyncio.create_task(task.deploy_steps())
     pids = await wait_for_pids(tmp_path)
-    await asyncio.sleep(0.2)  # let the child install its SIGTERM handler
     running.cancel()
     with pytest.raises(asyncio.CancelledError):
         await running
@@ -287,24 +337,24 @@ async def test_child_ignoring_sigterm_is_killed(task, run_child, tmp_path, monke
     assert_all_gone(pids)
 
 
-async def test_descendant_outliving_the_script_is_killed(task, run_child, tmp_path, monkeypatch):
+async def test_descendant_outliving_the_script_is_killed(task, run_child, tmp_path, short_term_grace):
     """
     The script itself exits on SIGTERM, but its descendant ignores SIGTERM and
     holds no pipe of the task. The group is only gone after SIGKILL.
     """
-    monkeypatch.setattr(tasks, "DEPLOY_STOP_TIMEOUT", 0.5)
     run_child(
-        """
+        f"""
         import os, subprocess, sys, time
         out = sys.argv[1]
-        stubborn = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)"
+        ready = os.path.join(out, "descendant-ready")
         grandchild = subprocess.Popen(
-            [sys.executable, "-c", stubborn],
+            [sys.executable, "-c", {STUBBORN_DESCENDANT!r}, ready],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        time.sleep(0.5)  # let it install its handler
+        while not os.path.exists(ready):
+            time.sleep(0.01)
         with open(os.path.join(out, "pids.tmp"), "w") as f:
-            f.write(f"{os.getpid()} {grandchild.pid}")
+            f.write(f"{{os.getpid()}} {{grandchild.pid}}")
         os.rename(os.path.join(out, "pids.tmp"), os.path.join(out, "pids"))
         print("started", flush=True)
         time.sleep(300)
@@ -356,19 +406,20 @@ async def test_normal_exit_does_not_signal_the_process_group(task, run_child):
     assert [step["name"] for step in task.client.posted] == ["only"]
 
 
-async def test_successful_leader_drains_owned_descendant_before_finish(task, run_child, tmp_path, monkeypatch):
-    monkeypatch.setattr(tasks, "DEPLOY_STOP_TIMEOUT", 0.3)
+async def test_successful_leader_drains_owned_descendant_before_finish(task, run_child, tmp_path, short_term_grace):
     run_child(
-        """
+        f"""
         import os, subprocess, sys, time
         out = sys.argv[1]
+        ready = os.path.join(out, "descendant-ready")
         child = subprocess.Popen(
-            [sys.executable, "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)"],
+            [sys.executable, "-c", {STUBBORN_DESCENDANT!r}, ready],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        time.sleep(0.2)
+        while not os.path.exists(ready):
+            time.sleep(0.01)
         with open(os.path.join(out, "pids"), "w") as f:
-            f.write(f"{os.getpid()} {child.pid}")
+            f.write(f"{{os.getpid()}} {{child.pid}}")
         """
     )
     canary = await real_create_subprocess_exec(
@@ -396,13 +447,13 @@ async def test_successful_leader_drains_owned_descendant_before_finish(task, run
         await canary.wait()
 
 
-async def test_repeated_cancel_keeps_one_cleanup_owner_until_reap(task, run_child, tmp_path, monkeypatch):
-    monkeypatch.setattr(tasks, "DEPLOY_STOP_TIMEOUT", 0.3)
+async def test_repeated_cancel_keeps_one_cleanup_owner_until_reap(
+    task, run_child, tmp_path, monkeypatch, short_term_grace
+):
     seen = run_child(
         WAITING_CHILD
         % """import signal
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    open(os.path.join(out, "ready"), "w").close()
     print("started", flush=True)"""
     )
     term_sent = asyncio.Event()
@@ -427,13 +478,6 @@ async def test_repeated_cancel_keeps_one_cleanup_owner_until_reap(task, run_chil
     running = asyncio.create_task(task.deploy_steps())
     pids = await wait_for_pids(tmp_path)
     try:
-
-        async def ready():
-            # The external child's filesystem marker cannot set an asyncio.Event.
-            while not (tmp_path / "ready").exists():  # noqa: ASYNC110
-                await asyncio.sleep(0.01)
-
-        await asyncio.wait_for(ready(), 2)
         running.cancel("first cancellation")
         await asyncio.wait_for(term_sent.wait(), 2)
         running.cancel("second cancellation")
@@ -477,15 +521,28 @@ async def test_script_that_cannot_be_stopped_keeps_a_reader_after_the_runtime_li
     die from a broken pipe in the middle of its work when the task gives up.
     """
     monkeypatch.setattr(tasks, "DEPLOY_STOP_TIMEOUT", 0.05)
-    task.deployment_max_runtime_seconds = 0.5
+    # must not expire before the cancellation, nor run out on a busy machine
+    task.deployment_max_runtime_seconds = 60 if cancel == "script" else 0.3
+    may_end = tmp_path / "may-end"
     run_child(
         """
         import json, os, sys, time
         out = sys.argv[1]
+
+        def report(i):
+            print(json.dumps({"name": f"s{i}", "state": "running"}), "x" * 100_000, flush=True)
+
         try:
-            for i in range(15):
-                print(json.dumps({"name": f"s{i}", "state": "running"}), "x" * 100_000, flush=True)
-                time.sleep(0.1)
+            deadline = time.monotonic() + 30
+            i = 0
+            while not os.path.exists(os.path.join(out, "may-end")) and time.monotonic() < deadline:
+                report(i)
+                if i == 0:
+                    open(os.path.join(out, "pids"), "w").close()
+                i += 1
+                time.sleep(0.02)
+            for i in range(10):  # more than a pipe holds
+                report(i)
             result = "completed"
         except BaseException as error:
             result = type(error).__name__
@@ -497,6 +554,8 @@ async def test_script_that_cannot_be_stopped_keeps_a_reader_after_the_runtime_li
 
     async def finish(self):
         at_finish.append((tmp_path / "result").exists())
+        if cancel is None:
+            may_end.touch()  # only now: the report must not wait for the script
         if cancel == "finish":
             running.cancel()
             await asyncio.sleep(0)
@@ -507,12 +566,13 @@ async def test_script_that_cannot_be_stopped_keeps_a_reader_after_the_runtime_li
     ):
         running = asyncio.create_task(task.run_deploy())
         if cancel == "script":
-            await asyncio.sleep(0.2)
+            await wait_for_pids(tmp_path)  # it has started to report
             running.cancel()
         expected = asyncio.CancelledError if cancel == "script" else RuntimeError
         with pytest.raises(expected):
             await asyncio.wait_for(running, timeout=20)
         completed = (tmp_path / "result").exists()
+    may_end.touch()
 
     # the failure is reported at once, not only when the script has ended
     assert at_finish == [False]
@@ -529,41 +589,41 @@ async def test_script_that_cannot_be_stopped_keeps_a_reader_after_the_runtime_li
 
 
 @pytest.fixture
-def fake_sudo(tmp_path):
+def fake_sudo(tmp_path, install_script):
     """A directory to put on PATH whose "sudo -u USER CMD ARGS" just runs CMD ARGS and records its arguments."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    sudo = bin_dir / "sudo"
-    sudo.write_text(
+    install_script(
+        bin_dir / "sudo",
         textwrap.dedent(
             f"""\
-            #!{sys.executable}
             import json, os, sys
             with open({str(tmp_path / "sudo_args.json")!r}, "w") as f:
                 json.dump(sys.argv[1:], f)
             assert sys.argv[1] == "-u"
             os.execv(sys.argv[3], sys.argv[3:])
             """
-        )
+        ),
+        "python",
     )
-    sudo.chmod(0o755)
     return bin_dir
 
 
-def write_deploy_script(path, tmp_path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        textwrap.dedent(
+@pytest.fixture
+def write_deploy_script(tmp_path, install_script):
+    def write(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        source = textwrap.dedent(
             f"""\
-            #!{sys.executable}
             import json, sys
             with open({str(tmp_path / "script_args.json")!r}, "w") as f:
                 json.dump(sys.argv[1:], f)
             print(json.dumps({{"name": "ran", "state": "success"}}), flush=True)
             """
         )
-    )
-    path.chmod(0o755)
+        install_script(path, source, "python")
+
+    return write
 
 
 async def run_deploy_steps_with(task, fake_sudo, deploy_script, monkeypatch, sudo_user="deploy"):
@@ -575,12 +635,14 @@ async def run_deploy_steps_with(task, fake_sudo, deploy_script, monkeypatch, sud
     await asyncio.wait_for(task.deploy_steps(), timeout=30)
 
 
-async def test_deploy_command_runs_the_script_with_the_config_argument(task, fake_sudo, tmp_path, monkeypatch):
+async def test_deploy_command_runs_the_script_with_the_config_argument(
+    task, fake_sudo, write_deploy_script, tmp_path, monkeypatch
+):
     """The invocation existing services rely on: sudo -u USER SCRIPT --config PATH."""
     import json
 
     script = tmp_path / "services" / "dummy" / "deploy.sh"
-    write_deploy_script(script, tmp_path)
+    write_deploy_script(script)
 
     await run_deploy_steps_with(task, fake_sudo, str(script), monkeypatch)
 
@@ -592,12 +654,14 @@ async def test_deploy_command_runs_the_script_with_the_config_argument(task, fak
     assert [step["name"] for step in task.client.posted] == ["ran"]
 
 
-async def test_relative_deploy_script_is_resolved_below_the_services_root(task, fake_sudo, tmp_path, monkeypatch):
+async def test_relative_deploy_script_is_resolved_below_the_services_root(
+    task, fake_sudo, write_deploy_script, tmp_path, monkeypatch
+):
     import json
 
     monkeypatch.setattr(tasks.settings, "services_dir_name", "services")
     monkeypatch.setattr(tasks.settings, "project_root", tmp_path)
-    write_deploy_script(tmp_path / "services" / "dummy" / "deploy.sh", tmp_path)
+    write_deploy_script(tmp_path / "services" / "dummy" / "deploy.sh")
 
     await run_deploy_steps_with(task, fake_sudo, "dummy/deploy.sh", monkeypatch)
 
@@ -606,11 +670,13 @@ async def test_relative_deploy_script_is_resolved_below_the_services_root(task, 
     assert [step["name"] for step in task.client.posted] == ["ran"]
 
 
-async def test_shell_syntax_in_the_deploy_script_is_not_interpreted(task, fake_sudo, tmp_path, monkeypatch):
+async def test_shell_syntax_in_the_deploy_script_is_not_interpreted(
+    task, fake_sudo, write_deploy_script, tmp_path, monkeypatch
+):
     """A script path with shell metacharacters is one argument: nothing else runs."""
     injected = tmp_path / "injected"
     script = tmp_path / "services" / f"deploy.sh; touch {injected} #"
-    write_deploy_script(script, tmp_path)
+    write_deploy_script(script)
 
     await run_deploy_steps_with(task, fake_sudo, str(script), monkeypatch)
 
@@ -618,12 +684,14 @@ async def test_shell_syntax_in_the_deploy_script_is_not_interpreted(task, fake_s
     assert [step["name"] for step in task.client.posted] == ["ran"]
 
 
-async def test_shell_syntax_in_the_sudo_user_is_not_interpreted(task, fake_sudo, tmp_path, monkeypatch):
+async def test_shell_syntax_in_the_sudo_user_is_not_interpreted(
+    task, fake_sudo, write_deploy_script, tmp_path, monkeypatch
+):
     import json
 
     injected = tmp_path / "injected"
     script = tmp_path / "services" / "deploy.sh"
-    write_deploy_script(script, tmp_path)
+    write_deploy_script(script)
     sudo_user = f"deploy true; touch {injected};"
 
     await run_deploy_steps_with(task, fake_sudo, str(script), monkeypatch, sudo_user=sudo_user)
