@@ -560,6 +560,8 @@ Upgrading an installation from `0378583` (installed before every change below ex
   environment and interactive credentials without exposing passwords or hashes.
 
 ### Security
+- Update the development-only `vite` 7.3.7 → 7.3.8 (GHSA-p4f5-76q4-ffq7, critical: reachable development
+  server) and `semver` 7.7.3 → 7.8.6 (GHSA-rfgr-cjwv-66j6). The built web interface is unaffected.
 - Frozen installs now omit the unused orjson package. API responses and WebSocket step messages keep their existing JSON formats.
 - Update the development-only filelock 4.2.10 → 4.4.1 (GHSA-22wc-j8c9-7gxg and related) and
   nbconvert 7.17.1 → 7.17.2 (GHSA-pjvx-prjx-h659); uv constraints keep these floors.
