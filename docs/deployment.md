@@ -233,7 +233,12 @@ A JSON object without `name` is not reported and is logged on stderr as `step re
 with its size and key names (never its values). The one exception is the terminal record of the
 Echoport backup runners, `{"event": "finish", "status": "success"|"failure", "message": "..."}`
 (`message` optional, no other members): its outcome is already reported as the named `result` step,
-so the task accepts it silently.
+so the task accepts it silently. With `success` it also covers the steps started before it.
+A script that exits with 0 while a step it reported as `running` has neither `success` nor `failure`
+has not finished its work as announced. The run then fails like a script error, and the `failed step`
+names the steps without a result. Planned steps the script never reported are still just removed.
+After a successful finish record the open steps are removed as well and the run succeeds, because the
+runner states the outcome of the whole run itself; it should still report a result for every step it starts.
 JSON members must be unique at every depth. Records may contain at most 64 nested object/array levels;
 nonfinite numbers and integers beyond the interpreter's digit limit are refused. Duplicate members, excessive
 nesting, numeric/resource decoder errors and malformed lines that open a JSON object with a member name

@@ -773,11 +773,12 @@ async def test_step_identity_exact_limit_matches_api_schema(task, run_child):
     run_child(
         """
         import json
-        for name, state in [("ä" * 255, "running"), ("", "success"), ("failed", "failure")]:
+        steps = [("ä" * 255, "running"), ("ä" * 255, "success"), ("", "success"), ("failed", "failure")]
+        for name, state in steps:
             print(json.dumps({"name": name, "state": state}), flush=True)
         """
     )
     await task.deploy_steps()
-    assert [step["name"] for step in task.client.posted] == ["ä" * 255, "", "failed"]
+    assert [step["name"] for step in task.client.posted] == ["ä" * 255, "ä" * 255, "", "failed"]
     for step in task.client.posted:
         StepResult.model_validate(step)

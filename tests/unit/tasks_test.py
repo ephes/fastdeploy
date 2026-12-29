@@ -182,6 +182,52 @@ async def test_task_run_deploy_marks_failure_on_nonzero_exit(task):
     assert any(step["name"] == "failed step" for step in task.client.post_calls)
 
 
+RUNNING_VERIFY = {"name": "verify", "state": "running"}
+FINISHED = {"event": "finish", "status": "success"}
+
+
+@pytest.mark.parametrize(
+    "lines, unfinished",
+    [
+        ([{"name": "copy", "state": "success"}, RUNNING_VERIFY], "'verify'"),
+        ([RUNNING_VERIFY, {"name": "other", "state": "success"}], "'verify'"),
+        # started again after its result
+        ([RUNNING_VERIFY, {"name": "verify", "state": "success"}, RUNNING_VERIFY], "'verify'"),
+        ([{"name": "copy", "state": "running"}, RUNNING_VERIFY], "'copy', 'verify'"),
+        # only a successful finish, and only for the steps started before it
+        ([RUNNING_VERIFY, {"event": "finish", "status": "failure"}], "'verify'"),
+        ([FINISHED, RUNNING_VERIFY], "'verify'"),
+    ],
+)
+async def test_started_step_without_result_fails_the_deployment(task, lines, unfinished):
+    with (
+        patch("deploy.tasks.asyncio.create_subprocess_exec", new=DeployProc([*lines, None]).create_subprocess_exec),
+        pytest.raises(RuntimeError, match=f"started steps without a result: {unfinished}$"),
+    ):
+        await task.run_deploy()
+
+    failed_step = task.client.post_calls[-1]
+    assert (failed_step["name"], failed_step["state"]) == ("failed step", "failure")
+    assert failed_step["message"].endswith(f"started steps without a result: {unfinished}")
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [RUNNING_VERIFY, RUNNING_VERIFY, {"name": "verify", "state": "success"}],
+        [RUNNING_VERIFY, {"name": "verify", "state": "failure"}],
+        # the runner states its success itself, whatever progress it left open
+        [RUNNING_VERIFY, {"name": "result", "state": "success"}, FINISHED],
+    ],
+)
+async def test_completed_steps_or_a_successful_finish_add_no_failure(task, lines):
+    with patch("deploy.tasks.asyncio.create_subprocess_exec", new=DeployProc([*lines, None]).create_subprocess_exec):
+        await task.run_deploy()
+
+    reported = [line["name"] for line in lines if "name" in line]
+    assert [step["name"] for step in task.client.post_calls] == reported
+
+
 async def test_deploy_steps_drains_stdout_after_process_exits(task):
     """
     Regression test: ensure all buffered stdout is processed even when

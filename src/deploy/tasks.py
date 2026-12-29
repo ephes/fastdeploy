@@ -178,7 +178,8 @@ MAX_RESULT_DEPTH = 64
 RUNNER_RECORD_PREFIX = re.compile(rb'\s*\{\s*"')
 # Echoport backup runners end with {"event": "finish", "status": ..., "message": ...}.
 # Their outcome is already reported as the named "result" step, so this record is
-# accepted without a report or a log line.
+# accepted without a report or a log line. A successful one also covers steps the
+# runner started without reporting their result.
 RUNNER_FINISH_EVENT_KEYS = frozenset({"event", "status", "message"})
 RUNNER_FINISH_EVENT_STATUSES = ("success", "failure")
 
@@ -468,6 +469,8 @@ class DeployTask(BaseSettings):
             async def subprocess_phase():
                 invalid_protocol = False
                 report_lost = False
+                # Names of the steps the script started and has not completed yet.
+                open_steps: dict[str, None] = {}
                 # True while inside an output line longer than the stream limit
                 # whose end has not been read yet.
                 skipping = False
@@ -532,6 +535,9 @@ class DeployTask(BaseSettings):
                         continue
                     if "name" not in step_result:
                         if is_runner_finish_event(step_result):
+                            if step_result["status"] == "success":
+                                # The runner itself vouches for the progress it left open.
+                                open_steps.clear()
                             continue
                         self.log(f"step result not posted: {self.describe_nameless_result(step_result, len(data))}")
                         continue
@@ -547,6 +553,10 @@ class DeployTask(BaseSettings):
                         # Refuse before report construction or value-bearing logs.
                         self.log("invalid runner protocol: invalid step identity")
                         continue
+                    if step_result["state"] == "running":
+                        open_steps[result_name] = None
+                    else:
+                        open_steps.pop(result_name, None)
                     step_result["started"] = started
                     try:
                         if not await self.finish_step(step_result):
@@ -563,6 +573,9 @@ class DeployTask(BaseSettings):
                     raise RuntimeError("invalid runner protocol; deployment results are incomplete")
                 if report_lost:
                     raise RuntimeError("unacknowledged step reports; deployment results are incomplete")
+                if open_steps:
+                    # Finishing would remove these steps and the others could look successful.
+                    raise RuntimeError(f"started steps without a result: {', '.join(map(repr, open_steps))}")
 
             try:
                 await asyncio.wait_for(subprocess_phase(), timeout=self.deployment_max_runtime_seconds)

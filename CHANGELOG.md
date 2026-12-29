@@ -147,6 +147,10 @@ Upgrading an installation from `0378583` (installed before every change below ex
   segment per step and a step timeline that shows failure output in place.
 
 ### Fixed
+- A deploy script that exits with 0 after starting a step (`running`) without reporting its result no longer
+  counts as a success: the deployment fails, and its failed step names the steps left open. They were removed
+  silently before. A runner that ends with the finish record `{"event": "finish", "status": "success"}` is
+  unaffected: it vouches for the whole run itself, so the registered backup runners keep their results.
 - The Quick Start works when it is copied literally: it writes the complete `.env`, needs no shell comments,
   creates the user and ends with a first deployment of an example service.
 - The example services in `services_development/` run with `/bin/sh`. They needed fish in `/usr/local/bin` and

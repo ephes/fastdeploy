@@ -193,7 +193,8 @@ it may continue after its deployment finished and released the service, so check
 limited to 4096 wire bytes and 10 seconds per attempt. Task retry counts must be
 1–8 and initial backoff 0–10 finite seconds (defaults 4/6 attempts, 3 seconds); see [runner limits](docs/deployment.md).
 Unacknowledged reports (including rejected or invalid named JSON lines) or malformed JSON protocol records
-prevent successful completion even when the script exits zero; other console output, such as Ansible's
+prevent successful completion even when the script exits zero. So does a step reported as `running` without a later
+`success` or `failure`, unless the runner ends with a successful finish record. Other console output, such as Ansible's
 `[WARNING]:` lines, is ignored. Runner JSON requires strict UTF-8, unique members, finite numbers and at most 64 nested containers.
 Named records require a UTF-8-encodable string name of at most 255 characters and state `running`, `success` or `failure`;
 invalid identities are rejected before HTTP and logged only as a fixed protocol category.
