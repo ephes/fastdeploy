@@ -205,8 +205,8 @@ until they settle, and retired requests cannot publish results.
 
 The browser retires the socket if it takes more than 15 seconds to open, if
 sending credentials throws or if no valid authentication reply arrives within
-15 seconds of sending them. It retries up to three times and keeps the HTTP
-login active. Logout cancels the active handshake deadline.
+15 seconds of sending them. It retries for about six minutes with growing waits
+(`RECONNECT_DELAYS_MS` in `src/websocket.ts`) and keeps the HTTP login active. Logout cancels the active handshake deadline.
 
 Incoming frames must match the
 existing service, deployment, step, user, authentication or control shapes before
@@ -222,8 +222,8 @@ could not be applied. Refresh to resynchronize.” The console logs one fixed
 warning without event contents or exception details. The alert persists across
 later updates and reconnects until the page is refreshed or the session resets.
 
-CI runs the full-lock npm audit independently of the Python audits on pushes and a
-weekly Monday schedule; the root README documents the Python audit.
+The on-demand CI workflow runs the full-lock npm audit independently of the Python
+audits; the root README documents the Python audit.
 
 ## Deployment admission and transport bounds
 

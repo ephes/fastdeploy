@@ -328,7 +328,9 @@ updates and deletion.
 ```javascript
 class WebSocketClient {
     connect(token) {
-        this.ws = new WebSocket(`${WS_URL}?token=${token}`)
+        this.ws = new WebSocket(`${WS_URL}/${uuid}`)
+        // The token is the first message, never part of the address
+        this.ws.onopen = () => this.ws.send(JSON.stringify({ access_token: token }))
         this.ws.onmessage = this.handleMessage
     }
 
@@ -644,9 +646,9 @@ sequenceDiagram
 Deployments are executed through configurable scripts:
 
 1. **Script Configuration**: Services define their deployment script
-2. **Step Definition**: Steps can be defined in service.json or extracted from Ansible playbooks
+2. **Step Definition**: Steps can be defined in `config.json` or extracted from Ansible playbooks
 3. **Script Execution**: Deploy script runs with deployment context
-4. **Progress Reporting**: Scripts report step completion via API
+4. **Progress Reporting**: Scripts print one JSON line per step result to stdout; the deploy task reports it to the API
 5. **Status Updates**: Real-time updates sent via WebSocket
 
 ## Security Architecture
@@ -670,7 +672,7 @@ graph LR
     S[Service] -->|Service Token| API
     API -->|Validate Service| AUTH
 
-    WS[WebSocket] -->|Token in Query| WSMGR[WS Manager]
+    WS[WebSocket] -->|Token in First Message| WSMGR[WS Manager]
     WSMGR -->|Validate| AUTH
 ```
 
@@ -678,8 +680,8 @@ graph LR
 
 - No SSH keys stored in the application
 - Deployment scripts receive JWT tokens for API authentication
-- SSH_AUTH_SOCK environment variable passed through if available
-- Relies on host system SSH configuration
+- No SSH agent is passed on: `SSH_AUTH_SOCK` does not reach the script
+- Scripts use the SSH configuration of the user they run as (`SUDO_USER`)
 
 ## Testing Strategy
 

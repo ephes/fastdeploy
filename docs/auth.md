@@ -1,6 +1,6 @@
 # Authentication & Authorization
 
-fastDeploy uses JWT-based authentication with four distinct token types, each providing specific authorization scopes. All tokens are signed using HMAC-SHA256 (HS256) and include automatic expiration checking.
+fastDeploy uses JWT-based authentication with three distinct token types (user, service and deployment), each providing specific authorization scopes. All tokens are signed using HMAC-SHA256 (HS256) and include automatic expiration checking.
 
 Credential refusals keep the fixed 401 message and Bearer challenge. Each refusal
 creates a new exception and header mapping so traceback state is request-local.
@@ -192,7 +192,8 @@ path answers 404.
 
 ## Security Considerations
 
-- All API endpoints except `/token`, `/livez` and `/frontend-config` require authentication
+- All API endpoints except `/token`, `/livez`, `/frontend-config` and the API docs (`/docs`,
+  `/openapi.json`) require authentication; the static web interface is public too
 - `SECRET_KEY` signs every token and must be at least 32 bytes (UTF-8); a shorter key stops
   startup with an error that does not include the value
 - Invalid or expired tokens result in HTTP 401 Unauthorized

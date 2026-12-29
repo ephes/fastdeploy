@@ -18,11 +18,16 @@ To install or update FastDeploy itself, run `just deploy-one fastdeploy` from th
 
 ## Quick Start
 
-Run these commands in the FastDeploy checkout for local development.
+Run these commands in the FastDeploy checkout for local development. Every backend command needs a
+`.env` with `SECRET_KEY` and `PATH_FOR_DEPLOY` (see [Configuration](#configuration)).
 
 ```shell
 # Install dependencies
 just install
+source .venv/bin/activate  # `just dev` needs it; fish: .venv/bin/activate.fish
+
+# Build the web interface once; the backend serves frontend/dist
+(cd frontend && npm ci && npm run build)
 
 # Initialize and setup database
 just db-init        # First time only
@@ -315,8 +320,8 @@ To deploy the application, run `just deploy-one fastdeploy` in ops-control as de
 
 ### Dependency advisory checks
 
-Run `python scripts/audit_python.py` with a current Python 3.11 patch release (at least 3.11.5) and 3.14
-(the deployed version), and in `frontend/` run `npm audit --package-lock-only`. The Python
+Run `python scripts/audit_python.py` with a current Python 3.11 patch release (at least 3.11.5) and 3.14,
+and in `frontend/` run `npm audit --package-lock-only`. The Python
 command first exports all groups and extras from the frozen lock, then runs pip-audit 2.10.1
 for that interpreter. An export or audit failure is fatal; temporary files are removed. The on-demand workflow runs both audits.
 No advisories are ignored. See [dependency security](docs/dependency-security.md).

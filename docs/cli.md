@@ -16,7 +16,9 @@ just help
 
 ```shell
 just install        # Install dependencies
+source .venv/bin/activate  # just dev needs it
 just db-init        # Initialize database (first time only)
+just db-start       # Start PostgreSQL (in a separate terminal)
 just db-create      # Create databases
 just dev            # Start all services
 ```

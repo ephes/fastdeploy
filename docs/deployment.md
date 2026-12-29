@@ -410,6 +410,7 @@ Registered services must provide a deployment script that:
    ```python
    config = json.load(open(args.config))
    deployment_id = config.get('deployment_id')  # id of this deployment as a string, e.g. "42"
+   # Only with a relative deploy_script; with an absolute path the result is empty
    service_name = config.get('deploy_script', '').split('/')[0]
    ```
 
@@ -529,7 +530,7 @@ not rename paths concurrently between the final identity check and unlink.
 
 4. **Script errors with 'service_name' KeyError**
    - Extract service name from `deploy_script` field, not `service_name`
-   - Use: `service_name = config.get('deploy_script', '').split('/')[0]`
+   - Use: `service_name = config.get('deploy_script', '').split('/')[0]` (empty if `deploy_script` is an absolute path)
 
 ### Debugging Steps
 

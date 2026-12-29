@@ -17,8 +17,7 @@ fastDeploy provides controlled, auditable execution of privileged operations inc
 - **Multi-layered Security**: Even if compromised, fastDeploy can only run pre-registered scripts, not access secrets
 - **Real-time Monitoring**: WebSocket-based live deployment status updates
 - **API-first Design**: Complete REST API for programmatic operations
-- **Token-based Authentication**: Four token types for different authorization scopes
-- **Service Discovery**: Deployed services can query for other deployed services
+- **Token-based Authentication**: Separate user, service and deployment tokens for different authorization scopes
 - **Process Isolation**: Each deployment runs in separate process with different privileges
 
 ## Quick Start
@@ -37,10 +36,20 @@ For local development, run the following in the FastDeploy checkout.
 ```shell
 # Install dependencies
 just install
+source .venv/bin/activate  # `just dev` needs it; fish: .venv/bin/activate.fish
+
+# Build the web interface once; the backend serves frontend/dist
+(cd frontend && npm ci && npm run build)
+
+# Required settings
+cat >> .env <<EOF
+SECRET_KEY=$(openssl rand -hex 32)
+PATH_FOR_DEPLOY=$PATH
+EOF
 
 # Setup database
 just db-init
-just db-start
+just db-start    # keeps running: use a separate terminal
 just db-create
 just createuser
 

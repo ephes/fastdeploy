@@ -59,7 +59,7 @@ The script simulates a realistic deployment with these steps:
 9. **Deployment complete**
 
 Each step reports `running` when it starts and `success` or `failure` when it finishes. A line with
-any other state receives a non-retried 422 and is dropped with a task stderr diagnostic.
+any other state is dropped with a task stderr diagnostic and the deployment is recorded as failed.
 
 ### Error Handling
 
@@ -85,10 +85,12 @@ On a development instance where you have registered the example as `test_dummy`,
 
 ```bash
 cd /path/to/fastdeploy
-./scripts/test_deployment.py --service test_dummy
+./scripts/test_deployment.py --api-url http://localhost:8000 --username <user> --no-1password --service test_dummy
 ```
 
-The script obtains a service token via the API. Its `--username` (default `jochen`) must be an
+Always pass `--api-url`: without it the script starts the deployment on its built-in default server.
+
+The script obtains a service token via the API. Its `--username` must be an
 existing user listed in the server's `SERVICE_TOKEN_ADMIN_USERS`; other users receive 403.
 
 This will:

@@ -101,8 +101,8 @@ registers (`just register-one <name>`), not files in this repository. See
   automated deployments, deployment tokens for deployment operations
 - Everything requires authentication except login (`POST /token`), the liveness probe
   (`/livez`), `/frontend-config`, the API docs (`/docs`, `/openapi.json`) and the static frontend
-- fastDeploy stores no SSH keys; deploy scripts get the caller's `SSH_AUTH_SOCK` passed through
-  (`src/deploy/tasks.py`). Never expose or log SSH keys, tokens or other credentials.
+- fastDeploy stores no SSH keys and passes no SSH agent to deploy scripts; they use the SSH
+  configuration of `SUDO_USER`. Never expose or log SSH keys, tokens or other credentials.
 
 ## Troubleshooting
 

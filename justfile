@@ -266,6 +266,7 @@ help:
     @echo "Quick Start:"
     @echo "  just install        # Install dependencies"
     @echo "  just db-init        # Initialize database (first time only)"
+    @echo "  just db-start       # Start PostgreSQL (in a separate terminal)"
     @echo "  just db-create      # Create databases"
     @echo "  just dev            # Start all services"
     @echo ""

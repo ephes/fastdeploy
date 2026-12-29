@@ -286,7 +286,6 @@ sudo systemd-run --uid=deploy --gid=deploy \
 ### Phase 1: Basic (Week 1)
 Deploy with `deploy.service` configuration:
 - Basic filesystem protection
-- No privilege escalation
 - Kernel protection
 - Resource limits
 
@@ -339,8 +338,8 @@ systemd-analyze security fastdeploy.service
 
 ### Security Checklist
 - [ ] Service runs as non-root user
-- [ ] Private tmp enabled
-- [ ] No new privileges flag set
+- [ ] `PrivateTmp=false` and `NoNewPrivileges=false` (deploy scripts start through `sudo`, see above)
+- [ ] `KillMode=process` (a restart must not end running deploy scripts)
 - [ ] Kernel protections enabled
 - [ ] Resource limits configured
 - [ ] Appropriate filesystem protections

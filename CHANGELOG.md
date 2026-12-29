@@ -545,6 +545,12 @@ Upgrading an installation from `0378583` (installed before every change below ex
 - Deployment list hydration preserves websocket updates and deletions received while a
   request is in flight; ordinary refreshes and logout guards are retained.
 
+### Documentation
+- The quick start names the steps it was missing (activating the environment, required settings, first
+  web interface build, starting PostgreSQL). Corrected: scripts get no `SSH_AUTH_SOCK`, report through JSON lines on stdout, the websocket
+  token is the first message, a step report without a timezone is refused, and the hardening checklist no
+  longer asks for the two settings that stop every deployment.
+
 ### Tests
 - Inject mid-sync save/delete faults in real transactions to protect atomic service
   additions, edits, history cascades and post-commit service events.

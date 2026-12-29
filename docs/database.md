@@ -1,10 +1,11 @@
 # Data Model
 
-The data model for fastdeploy is quite simple. There are only
-four tables:
+The data model for fastdeploy is quite simple. The main
+tables are:
 
 1. Users
 1. Services
+1. Service tokens
 1. Deployments
 1. Steps
 
@@ -14,8 +15,9 @@ If you want to be able to log in to the web frontend, you need a
 user account which get's stored in the User table. There are some
 actions you can only do while authenticated as user:
 
-* Add a new service
-* Get an authentication token for a service
+* See services and deployments
+* Sync or delete services and get an authentication token for a service (only
+  users listed in `SERVICE_TOKEN_ADMIN_USERS`)
 
 ## Service
 
@@ -94,9 +96,9 @@ deployments as ansible playbooks.
 
 Some services like `apt upgrade` just get deployed and that's about it.
 But sometimes a deployment results in a deployed service which is running
-and can be stopped, monitored or backuped. Information about those services
-is stored in the DeployedService table. DeployedServices are linked to the
-Deployment they were created by.
+and can be stopped, monitored or backuped. The DeployedService table is
+meant for those services and links them to the Deployment they were created by,
+but nothing fills it yet.
 
 # ER-Diagram
 

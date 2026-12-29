@@ -475,8 +475,8 @@ either field is also rejected with **422**, because PostgreSQL cannot store it; 
 characters and lone surrogates in messages with U+FFFD.
 
 Reporting a step is idempotent, so the deploy task can safely repeat a report whose response was lost. A
-report is identified by its `name` and `started` timestamp (a `started` without a timezone counts as
-server local time): sending the same result again (same `state` and `message`) changes nothing, adds no step, broadcasts no event and gets the same response. The same
+report is identified by its `name` and `started` timestamp (a `started` without a timezone is rejected
+with **422**, see [Report timestamp admission](#report-timestamp-admission)): sending the same result again (same `state` and `message`) changes nothing, adds no step, broadcasts no event and gets the same response. The same
 `name` and `started` as a reported result with a different `state` or `message` is rejected with
 **409 Conflict**. The result of a step may carry the `started` of its progress report (the deploy task
 stamps every script line with its own). Steps that share a name but have different `started` timestamps are
