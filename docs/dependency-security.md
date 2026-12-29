@@ -61,7 +61,7 @@ ansible-core 2.17.14, which is only locked for 3.10:
 | virtualenv | 21.7.13 | 21.15.6 | CVE-2026-113714, -113715, -113717, -113718, -113720, -113722, -113723, -113725, -113726, -113732, -113776 (11) |
 | ansible-core (3.10 only) | 2.17.14 | removed with 3.10 | PYSEC-2026-3458 |
 
-dnspython is runtime exposure through FastAPI's email validation. filelock,
+dnspython was a runtime package at that time (through FastAPI's email validation). filelock,
 setuptools, Tornado and virtualenv come in through development, docs, notebook
 and pre-commit chains. At the time of this refresh, production also installed
 the development group.
